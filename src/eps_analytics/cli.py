@@ -69,7 +69,11 @@ def _report(args: argparse.Namespace) -> int:
         if not database.esquema_existe(engine) or not database.tiene_datos(engine):
             log.error("La base no tiene datos. Ejecuta primero: eps-analytics seed")
             return 1
-        res = ejecutar_analisis(database.cargar_dataset(engine), database.cargar_medicamentos(engine))
+        consultas = database.cargar_dataset(engine)
+        if consultas.empty:
+            log.error("La base no tiene consultas registradas: no hay nada que reportar.")
+            return 1
+        res = ejecutar_analisis(consultas, database.cargar_medicamentos(engine))
 
     k = res.kpis
     log.info("Pacientes: %s | Consultas: %s", fmt.numero(k["pacientes"]), fmt.numero(k["consultas"]))

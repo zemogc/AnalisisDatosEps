@@ -9,6 +9,7 @@ import pandas as pd
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
 from eps_analytics.analysis import ResultadoAnalisis
@@ -73,6 +74,20 @@ def _dar_formato(ws: Worksheet, df: pd.DataFrame, fila_encabezado: int = 1) -> N
             for c in ws[letra][fila_encabezado:]:
                 c.number_format = "yyyy-mm-dd" if nombre != "Mes" else "mmm yyyy"
             ws.column_dimensions[letra].width = 13
+
+
+def textos_literales(libro: Workbook) -> None:
+    """Guarda como texto las celdas que openpyxl tomó por fórmulas.
+
+    openpyxl convierte en fórmula todo texto que empieza con "=": un nombre o un diagnóstico
+    como ``=HYPERLINK(...)`` se ejecutaría al abrir el reporte. El reporte no escribe
+    fórmulas propias, así que toda fórmula viene de los datos.
+    """
+    for hoja in libro.worksheets:
+        for fila in hoja.iter_rows():
+            for celda in fila:
+                if celda.data_type == "f":
+                    celda.data_type = "s"
 
 
 def _hoja(writer: pd.ExcelWriter, nombre: str, df: pd.DataFrame, index: bool = True) -> Worksheet:
@@ -181,4 +196,5 @@ def generar_excel(res: ResultadoAnalisis, ruta: Path) -> Path:
         for fila in ws.iter_rows(min_row=2, min_col=2):
             for c in fila:
                 c.number_format = FORMATO_COP
+        textos_literales(writer.book)
     return ruta
