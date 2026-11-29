@@ -32,6 +32,23 @@ def test_excel_formato_moneda(resultado, tmp_path):
     assert "$" in hoja.cell(row=2, column=col).number_format
 
 
+def test_excel_no_convierte_textos_en_formulas(engine, tmp_path):
+    """Un texto de la base que empieza con "=" se exporta como texto, no como fórmula ejecutable."""
+    consultas = database.cargar_dataset(engine)
+    primera = consultas.index[0]
+    consultas.loc[primera, "Nombre"] = '=HYPERLINK("http://ejemplo.invalid","Ver historia")'
+    consultas.loc[primera, "Diagnostico"] = "=1+1"
+    res = ejecutar_analisis(consultas, database.cargar_medicamentos(engine))
+    libro = load_workbook(generar_excel(res, tmp_path / "reporte.xlsx"))
+
+    formulas = [
+        (h.title, c.coordinate) for h in libro for fila in h.iter_rows() for c in fila if c.data_type == "f"
+    ]
+    assert formulas == []
+    textos = {c.value for fila in libro["Detalle"].iter_rows(min_row=2) for c in fila}
+    assert {"=1+1", '=HYPERLINK("http://ejemplo.invalid","Ver historia")'} <= textos
+
+
 def test_graficos_se_generan(resultado, tmp_path):
     rutas = generar_graficos(resultado, tmp_path)
     assert {r.name for r in rutas} == set(GRAFICOS)
@@ -95,3 +112,19 @@ def test_cli_seed_respeta_esquema_existente_vacio(tmp_path, monkeypatch):
         main(["seed", "--reset", "--pacientes", "40", "--desde", "2024-01-01", "--hasta", "2024-06-30"]) == 0
     )
     eng.dispose()
+
+
+def test_cli_report_con_pacientes_sin_consultas(tablas, tmp_path, monkeypatch):
+    """Pacientes cargados pero ninguna consulta: error claro en vez de un ValueError de NaT."""
+    url = f"sqlite:///{(tmp_path / 'sin_consultas.db').as_posix()}"
+    monkeypatch.setenv("EPS_DB_URL", url)
+    eng = database.get_engine(url)
+    database.crear_esquema(eng)
+    vacias = {
+        "ConsultasMedicas": tablas["ConsultasMedicas"].iloc[0:0],
+        "Medicamentos": tablas["Medicamentos"].iloc[0:0],
+    }
+    database.cargar_tablas(eng, {**tablas, **vacias})
+    eng.dispose()
+    assert main(["report", "-o", str(tmp_path / "salida")]) == 1
+    assert not (tmp_path / "salida" / "reporte_eps.xlsx").exists()

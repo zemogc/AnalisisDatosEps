@@ -75,7 +75,13 @@ def estilo(fig: go.Figure, alto: int = 380) -> go.Figure:
 
 def a_excel(df: pd.DataFrame) -> bytes:
     buffer = io.BytesIO()
-    df.to_excel(buffer, index=False, sheet_name="Consultas")
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        df.to_excel(writer, index=False, sheet_name="Consultas")
+        # Un texto que empieza con "=" (diagnóstico, ciudad...) no debe quedar como fórmula
+        for fila in writer.sheets["Consultas"].iter_rows():
+            for celda in fila:
+                if celda.data_type == "f":
+                    celda.data_type = "s"
     return buffer.getvalue()
 
 
