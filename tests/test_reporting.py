@@ -95,3 +95,31 @@ def test_cli_seed_respeta_esquema_existente_vacio(tmp_path, monkeypatch):
         main(["seed", "--reset", "--pacientes", "40", "--desde", "2024-01-01", "--hasta", "2024-06-30"]) == 0
     )
     eng.dispose()
+
+
+def test_histograma_de_costos_cuenta_una_consulta_gratuita(tmp_path, monkeypatch):
+    """CK_Consultas_Costo permite costo 0; con log10(0) el histograma quedaba vacío."""
+    from datetime import date
+
+    import matplotlib.pyplot as plt
+
+    from eps_analytics import synthetic
+    from eps_analytics.reporting import charts
+
+    t = synthetic.generar_datos(n_pacientes=300, seed=7, inicio=date(2024, 1, 1), fin=date(2024, 12, 31))
+    c = t["ConsultasMedicas"]
+    sin_formula = ~c["ID_Consulta"].isin(t["Medicamentos"]["ID_Consulta"])
+    c.loc[c.index[sin_formula][0], "Costo"] = 0.0
+    eng = database.get_engine("sqlite:///:memory:")
+    database.crear_esquema(eng)
+    database.cargar_tablas(eng, t)
+    res = ejecutar_analisis(database.cargar_dataset(eng), database.cargar_medicamentos(eng))
+    eng.dispose()
+
+    figuras = []
+    monkeypatch.setattr(charts, "_guardar", lambda fig, ruta: figuras.append(fig) or ruta)
+    charts.grafico_distribucion(res, tmp_path / "d.png")
+    contadas = sum(b.get_height() for b in figuras[0].axes[0].containers[0])
+    plt.close("all")
+    # Tolerancia de 1: np.logspace puede dejar fuera el mínimo o el máximo por redondeo
+    assert contadas >= len(res.datos) - 1

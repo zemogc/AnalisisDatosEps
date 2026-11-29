@@ -424,10 +424,11 @@ with tab_pac:
             f"Nivel 3 desde {riesgo.CORTE_NIVEL_3} puntos, nivel 2 desde {riesgo.CORTE_NIVEL_2}."
         )
         if df["Mes"].nunique() >= 6:
-            validacion = riesgo.validar_prospectivo(df)
+            razon = riesgo.validar_prospectivo(df)["Razon_vs_Nivel_1"].iloc[-1]
             st.metric(
                 "Validación prospectiva",
-                f"{fmt.numero(validacion['Razon_vs_Nivel_1'].iloc[-1], 1)}x",
+                # NaN cuando el nivel 1 o el 3 quedan sin pacientes con los filtros
+                f"{fmt.numero(razon, 1)}x" if pd.notna(razon) else "—",
                 "gasto futuro del nivel 3 frente al nivel 1",
                 delta_color="off",
                 delta_arrow="off",
