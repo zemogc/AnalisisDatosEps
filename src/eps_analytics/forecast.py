@@ -144,11 +144,18 @@ def _evaluar(
     """Reajusta sin los últimos meses y compara contra lo observado y contra el ingenuo estacional."""
     if len(mensual) < horizonte + PERIODO:
         return resultado
-    real = mensual[columna].iloc[-horizonte:].to_numpy(dtype=float)
-    pred = modelo(mensual.iloc[:-horizonte], horizonte).tabla["Pronostico"].to_numpy()
-    ingenuo = mensual[columna].shift(PERIODO).iloc[-horizonte:].to_numpy(dtype=float)
+    entrenamiento, prueba = mensual.iloc[:-horizonte], mensual.iloc[-horizonte:]
+    # Con meses sin registros las filas no son meses consecutivos: se alinea por mes calendario
+    ultimo, fin = entrenamiento.index[-1], prueba.index[-1]
+    meses = (fin.year - ultimo.year) * 12 + fin.month - ultimo.month
+    pred = modelo(entrenamiento, meses).tabla["Pronostico"].reindex(prueba.index).to_numpy()
+    ingenuo = mensual[columna].reindex(prueba.index - pd.DateOffset(months=PERIODO)).to_numpy(dtype=float)
+    real = prueba[columna].to_numpy(dtype=float)
+    validos = ~np.isnan(ingenuo)
+    if not validos.any():
+        return resultado
     resultado.mape_modelo = mape(real, pred)
-    resultado.mape_ingenuo = mape(real, ingenuo)
+    resultado.mape_ingenuo = mape(real[validos], ingenuo[validos])
     return resultado
 
 

@@ -105,3 +105,22 @@ def test_tabla_pronostico_une_columnas():
     )
     assert len(tabla) == 4
     assert {"Consultas_Pronostico", "Costo_Pronostico", "Costo_Limite_Superior"} <= set(tabla.columns)
+
+
+def _mensual_estacional(meses_faltantes=()):
+    """Serie exactamente estacional: el ingenuo estacional acierta al 100 %."""
+    idx = pd.date_range("2023-01-01", periods=30, freq="MS")
+    consultas = 100.0 + 10.0 * idx.month
+    m = pd.DataFrame({"Consultas": consultas, "Costo_Total": consultas * 50_000.0}, index=idx)
+    m.index.name = "Mes"
+    return m.drop(pd.DatetimeIndex(meses_faltantes))
+
+
+def test_backtest_compara_meses_calendario_aunque_falte_un_mes():
+    # Un mes sin consultas (filtros EPS + régimen + tipo) no debe correr la comparación.
+    res = fc.pronosticar_mensual(_mensual_estacional(["2024-08-01"]), horizonte=6)
+    assert res["Consultas"].mape_ingenuo == 0.0
+    assert res["Costo_Total"].mape_ingenuo == 0.0
+    # Con el hueco dentro de la ventana de prueba, el modelo se compara mes a mes.
+    hueco = fc.pronosticar_mensual(_mensual_estacional(["2025-03-01"]), horizonte=6)
+    assert hueco["Consultas"].mape_modelo < 1e-6

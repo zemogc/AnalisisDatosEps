@@ -201,8 +201,10 @@ def grafico_heatmap(res: ResultadoAnalisis, ruta: Path) -> Path:
 def grafico_distribucion(res: ResultadoAnalisis, ruta: Path) -> Path:
     costos = res.datos["Costo_Total"]
     fig, ax = plt.subplots(figsize=(10, 4.6))
-    bins = np.logspace(np.log10(costos.min()), np.log10(costos.max()), 60)
-    ax.hist(costos, bins=bins, color=AZUL, edgecolor=SURFACE, linewidth=0.6)
+    # La escala log no admite 0 (el esquema permite consultas gratuitas): van a la primera barra
+    minimo = costos[costos > 0].min()
+    bins = np.logspace(np.log10(minimo), np.log10(costos.max()), 60)
+    ax.hist(costos.clip(lower=minimo), bins=bins, color=AZUL, edgecolor=SURFACE, linewidth=0.6)
     ax.set_xscale("log")
     ax.xaxis.set_major_formatter(_COP_EJE)
     lineas = [(costos.median(), "Mediana", "-", -6, "right"), (costos.mean(), "Media", "--", 6, "left")]
@@ -311,7 +313,7 @@ def grafico_piramide(res: ResultadoAnalisis, ruta: Path) -> Path:
     ax.set_title("Pirámide de riesgo: pacientes frente a gasto")
     ax.legend(loc="lower right")
     val = res.validacion_riesgo
-    if not val.empty:
+    if not val.empty and val["Razon_vs_Nivel_1"].notna().iloc[-1]:
         razon = fmt.numero(val["Razon_vs_Nivel_1"].iloc[-1], 1)
         ax.text(
             0.99,
