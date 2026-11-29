@@ -109,8 +109,15 @@ def tendencia_mensual(df: pd.DataFrame) -> pd.DataFrame:
         Costo_Total=("Costo_Total", "sum"),
         Costo_Promedio=("Costo_Total", "mean"),
     )
-    res["Variacion_Costo"] = res["Costo_Total"].pct_change()
-    res["Media_Movil_3M"] = res["Costo_Total"].rolling(3, min_periods=1).mean()
+    if res.empty:
+        return res.assign(Variacion_Costo=np.nan, Media_Movil_3M=np.nan)
+    # Variación y media móvil por meses calendario: un mes sin consultas tiene costo 0 y no se
+    # salta (si no, abril se compararía con febrero). Sin base (mes anterior en 0) no hay variación.
+    meses = pd.date_range(res.index.min(), res.index.max(), freq="MS")
+    costo = res["Costo_Total"].reindex(meses, fill_value=0.0)
+    variacion = costo.pct_change().replace([np.inf, -np.inf], np.nan)
+    res["Variacion_Costo"] = variacion.reindex(res.index)
+    res["Media_Movil_3M"] = costo.rolling(3, min_periods=1).mean().reindex(res.index)
     return res
 
 
