@@ -91,3 +91,45 @@ def test_pacientes_alto_costo(resultado):
     alto = resultado.alto_costo
     assert not alto.empty
     assert alto["Gasto_Total"].is_monotonic_decreasing
+
+
+def _consultas_por_mes(costos: dict[str, float]) -> pd.DataFrame:
+    """Una consulta por mes con el costo dado (fecha ``AAAA-MM`` -> costo)."""
+    filas = [
+        {
+            "ID_Consulta": i,
+            "ID_Paciente": i,
+            "Edad": 30,
+            "Sexo": "F",
+            "EPS": "Sanitas",
+            "Fecha_Consulta": f"{mes}-10",
+            "Diagnostico": "Lumbalgia",
+            "Costo_Consulta": costo,
+            "Costo_Medicamentos": 0.0,
+        }
+        for i, (mes, costo) in enumerate(costos.items(), start=1)
+    ]
+    return an.preparar(pd.DataFrame(filas))
+
+
+def test_tendencia_mensual_cuenta_meses_sin_consultas():
+    # Marzo sin consultas (p. ej. con filtros de EPS, régimen y tipo de atención en el dashboard)
+    m = an.tendencia_mensual(_consultas_por_mes({"2024-01": 100.0, "2024-02": 100.0, "2024-04": 100.0}))
+    assert list(m.index.strftime("%Y-%m")) == ["2024-01", "2024-02", "2024-04"]
+    # Abril no se compara con febrero: el mes anterior (marzo) costó 0, no hay base de comparación
+    assert pd.isna(m.loc["2024-04-01", "Variacion_Costo"])
+    # La media móvil de abril abarca febrero, marzo (0) y abril
+    assert m.loc["2024-04-01", "Media_Movil_3M"] == pytest.approx(200 / 3)
+
+
+def test_tendencia_mensual_sin_variacion_infinita_tras_mes_en_cero():
+    # El esquema admite consultas gratuitas (Costo >= 0): un mes puede sumar 0
+    m = an.tendencia_mensual(_consultas_por_mes({"2024-01": 100.0, "2024-02": 0.0, "2024-03": 100.0}))
+    assert m.loc["2024-02-01", "Variacion_Costo"] == pytest.approx(-1)
+    assert pd.isna(m.loc["2024-03-01", "Variacion_Costo"])
+
+
+def test_tendencia_mensual_vacia(mini):
+    m = an.tendencia_mensual(mini.iloc[0:0])
+    assert m.empty
+    assert {"Variacion_Costo", "Media_Movil_3M"} <= set(m.columns)

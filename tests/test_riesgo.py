@@ -69,3 +69,48 @@ def test_validacion_no_usa_datos_futuros(datos):
     val = riesgo.validar_prospectivo(datos, corte)
     pacientes_previos = datos.loc[datos["Fecha_Consulta"] < corte, "ID_Paciente"].nunique()
     assert val["Pacientes"].sum() == pacientes_previos
+
+
+def test_validacion_sin_gasto_futuro_en_nivel_1_no_da_infinito():
+    # El paciente de nivel 1 no vuelve después del corte (filtros pequeños en el dashboard)
+    base = {"EPS": "Sanitas", "Sexo": "M", "Tipo_Atencion": "Urgencias", "Codigo_CIE10": "I10"}
+    filas = [
+        {
+            **base,
+            "ID_Consulta": 1,
+            "ID_Paciente": 1,
+            "Edad": 20,
+            "Codigo_CIE10": "J06.9",
+            "Tipo_Atencion": "Medicina general",
+            "Fecha_Consulta": "2024-01-10",
+            "Costo_Total": 50_000.0,
+        },
+        {
+            **base,
+            "ID_Consulta": 2,
+            "ID_Paciente": 2,
+            "Edad": 70,
+            "Fecha_Consulta": "2024-01-15",
+            "Costo_Total": 300_000.0,
+        },
+        {
+            **base,
+            "ID_Consulta": 3,
+            "ID_Paciente": 2,
+            "Edad": 70,
+            "Fecha_Consulta": "2024-02-15",
+            "Costo_Total": 300_000.0,
+        },
+        {
+            **base,
+            "ID_Consulta": 4,
+            "ID_Paciente": 2,
+            "Edad": 70,
+            "Fecha_Consulta": "2024-08-15",
+            "Costo_Total": 300_000.0,
+        },
+    ]
+    val = riesgo.validar_prospectivo(pd.DataFrame(filas), corte="2024-07-01")
+    assert val["Gasto_Futuro_Por_Paciente"].iloc[0] == 0
+    assert val["Gasto_Futuro_Por_Paciente"].iloc[-1] > 0
+    assert val["Razon_vs_Nivel_1"].isna().all()

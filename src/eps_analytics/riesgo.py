@@ -129,5 +129,7 @@ def validar_prospectivo(df: pd.DataFrame, corte: pd.Timestamp | str | None = Non
         Pacientes=("Puntaje", "size"),
         Gasto_Futuro_Por_Paciente=("Gasto_Futuro", "mean"),
     )
-    res["Razon_vs_Nivel_1"] = res["Gasto_Futuro_Por_Paciente"] / res["Gasto_Futuro_Por_Paciente"].iloc[0]
+    # Sin gasto futuro en el nivel 1 (o sin pacientes) la razón no está definida: NaN, no infinito
+    base = res["Gasto_Futuro_Por_Paciente"].iloc[0]
+    res["Razon_vs_Nivel_1"] = res["Gasto_Futuro_Por_Paciente"] / base if base > 0 else np.nan
     return res
