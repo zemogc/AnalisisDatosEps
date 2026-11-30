@@ -67,7 +67,8 @@ def calcular_kpis(df: pd.DataFrame) -> dict[str, float]:
         "costo_mediano_consulta": float(df["Costo_Total"].median()),
         "costo_por_paciente": float(total / pacientes),
         "consultas_por_paciente": float(len(df) / pacientes),
-        "participacion_medicamentos": float(df["Costo_Medicamentos"].sum() / total),
+        # Solo consultas gratuitas (costo 0): sin gasto no hay participación; 0 como sin datos, no NaN
+        "participacion_medicamentos": float(df["Costo_Medicamentos"].sum() / total) if total > 0 else 0.0,
     }
 
 
@@ -160,7 +161,7 @@ def pacientes_alto_costo(df: pd.DataFrame, percentil: float = 0.99) -> pd.DataFr
 def concentracion_gasto(df: pd.DataFrame, top: float = 0.05) -> float:
     """Fracción del gasto total que concentra el ``top`` % de pacientes más costosos."""
     gasto = df.groupby("ID_Paciente")["Costo_Total"].sum().sort_values(ascending=False)
-    if gasto.empty:
+    if gasto.empty or gasto.sum() <= 0:  # sin gasto (solo consultas gratuitas) no hay concentración
         return 0.0
     n = max(1, int(np.ceil(len(gasto) * top)))
     return float(gasto.iloc[:n].sum() / gasto.sum())
@@ -188,7 +189,7 @@ class ResultadoAnalisis:
 
 def ejecutar_analisis(consultas: pd.DataFrame, meds: pd.DataFrame, horizonte: int = 6) -> ResultadoAnalisis:
     from eps_analytics import riesgo
-    from eps_analytics.forecast import pronosticar_mensual
+    from eps_analytics.forecast import pronosticable, pronosticar_mensual
 
     df = preparar(consultas)
     mensual = tendencia_mensual(df)
@@ -206,7 +207,7 @@ def ejecutar_analisis(consultas: pd.DataFrame, meds: pd.DataFrame, horizonte: in
         atipicos=detectar_atipicos(df),
         alto_costo=pacientes_alto_costo(df),
         concentracion_top5=concentracion_gasto(df, 0.05),
-        pronostico=pronosticar_mensual(mensual, horizonte) if len(mensual) >= 4 else {},
+        pronostico=pronosticar_mensual(mensual, horizonte) if pronosticable(mensual) else {},
         estratos=estratos,
         piramide=riesgo.resumen_piramide(estratos),
         validacion_riesgo=riesgo.validar_prospectivo(df) if len(mensual) >= 6 else pd.DataFrame(),
