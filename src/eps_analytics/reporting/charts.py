@@ -167,7 +167,11 @@ def grafico_heatmap(res: ResultadoAnalisis, ruta: Path) -> Path:
     mat = res.matriz_eps_dx.loc[res.por_diagnostico.index.get_level_values("Diagnostico"), res.por_eps.index]
     cmap = LinearSegmentedColormap.from_list("azul", SECUENCIAL)
     fig, ax = plt.subplots(figsize=(11, 6.4))
-    log_mat = np.log10(mat.to_numpy(dtype=float))
+    valores = mat.to_numpy(dtype=float)
+    # Una celda con promedio 0 (solo consultas gratuitas) no tiene log: toma el color del menor
+    # promedio positivo, como en el dashboard, y su texto muestra el valor real
+    positivos = valores[valores > 0]
+    log_mat = np.log10(np.clip(valores, positivos.min() if positivos.size else 1.0, None))
     im = ax.imshow(log_mat, cmap=cmap, aspect="auto")
     ax.set_xticks(range(mat.shape[1]), mat.columns, rotation=30, ha="right")
     ax.set_yticks(range(mat.shape[0]), mat.index)
@@ -179,7 +183,7 @@ def grafico_heatmap(res: ResultadoAnalisis, ruta: Path) -> Path:
             ax.text(
                 j,
                 i,
-                fmt.cop_compacto(10**v).replace("$ ", ""),
+                fmt.cop_compacto(valores[i, j]).replace("$ ", ""),
                 ha="center",
                 va="center",
                 fontsize=7.5,
@@ -193,7 +197,8 @@ def grafico_heatmap(res: ResultadoAnalisis, ruta: Path) -> Path:
         for v in (5e4, 1e5, 2.5e5, 5e5, 1e6, 2.5e6, 5e6, 1e7)
         if np.nanmin(log_mat) <= np.log10(v) <= np.nanmax(log_mat)
     ]
-    cbar.set_ticks(np.log10(marcas))
+    # Con costos en un rango estrecho ninguna marca fija cae dentro: la escala quedaba sin valores
+    cbar.set_ticks(np.log10(marcas) if marcas else np.unique([np.nanmin(log_mat), np.nanmax(log_mat)]))
     cbar.ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: fmt.cop_compacto(10**v)))
     return _guardar(fig, ruta)
 
@@ -302,8 +307,9 @@ def grafico_piramide(res: ResultadoAnalisis, ruta: Path) -> Path:
             barras, labels=[fmt.porcentaje(v) for v in pir[columna]], padding=5, color=TEXT_2, fontsize=9
         )
     etiquetas = [
-        f"{n}\n{fmt.cop_compacto(g)} por paciente"
-        for n, g in zip(niveles, pir["Gasto_Por_Paciente"], strict=True)
+        # Un nivel sin pacientes (p. ej. población joven sin crónicos) no tiene gasto por paciente
+        f"{n}\n{fmt.cop_compacto(g)} por paciente" if pacientes else f"{n}\nsin pacientes"
+        for n, g, pacientes in zip(niveles, pir["Gasto_Por_Paciente"], pir["Pacientes"], strict=True)
     ]
     ax.set_yticks(y, etiquetas)
     ax.set_xlim(0, 1)

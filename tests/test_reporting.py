@@ -125,6 +125,91 @@ def test_histograma_de_costos_cuenta_una_consulta_gratuita(tmp_path, monkeypatch
     assert contadas >= len(res.datos) - 1
 
 
+def _resultado_de(tablas_modificadas):
+    eng = database.get_engine("sqlite:///:memory:")
+    database.crear_esquema(eng)
+    database.cargar_tablas(eng, tablas_modificadas)
+    res = ejecutar_analisis(database.cargar_dataset(eng), database.cargar_medicamentos(eng))
+    eng.dispose()
+    return res
+
+
+def _figura_de(grafico, res, tmp_path, monkeypatch):
+    """Ejecuta un gráfico sin guardarlo y devuelve la figura; los RuntimeWarning fallan la prueba."""
+    import warnings
+
+    from eps_analytics.reporting import charts
+
+    figuras = []
+    monkeypatch.setattr(charts, "_guardar", lambda fig, ruta: figuras.append(fig) or ruta)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        getattr(charts, grafico)(res, tmp_path / "g.png")
+    return figuras[0]
+
+
+def test_heatmap_colorea_una_celda_con_promedio_cero(tablas, tmp_path, monkeypatch):
+    """Un diagnóstico atendido gratis en una EPS: log10(0) = -inf dejaba la celda en blanco (sin datos)."""
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    t = {nombre: df.copy() for nombre, df in tablas.items()}
+    c = t["ConsultasMedicas"]
+    eps = c["ID_Paciente"].map(t["Pacientes"].set_index("ID_Paciente")["EPS"])
+    dx, eps_0 = c["Diagnostico"].iloc[0], eps.iloc[0]
+    gratis = (c["Diagnostico"] == dx) & (eps == eps_0)
+    c.loc[gratis, "Costo"] = 0.0
+    meds = t["Medicamentos"]
+    t["Medicamentos"] = meds[~meds["ID_Consulta"].isin(c.loc[gratis, "ID_Consulta"])]
+    res = _resultado_de(t)
+    assert res.matriz_eps_dx.loc[dx, eps_0] == 0
+
+    ax = _figura_de("grafico_heatmap", res, tmp_path, monkeypatch).axes[0]
+    en_blanco = np.ma.count_masked(ax.images[0].get_array())
+    textos = [texto.get_text() for texto in ax.texts]
+    plt.close("all")
+    # Solo quedan en blanco las combinaciones sin consultas; la celda gratuita muestra su valor
+    assert en_blanco == res.matriz_eps_dx.isna().to_numpy().sum()
+    assert "0" in textos
+
+
+def test_heatmap_con_costos_en_rango_estrecho_tiene_escala(tablas, tmp_path, monkeypatch):
+    """Tarifas planas (135-210 mil): ninguna marca fija caía en el rango: escala de color vacía."""
+    import matplotlib.pyplot as plt
+
+    t = {nombre: df.copy() for nombre, df in tablas.items()}
+    c = t["ConsultasMedicas"]
+    c["Costo"] = 120_000.0 + (c["ID_Consulta"] % 7) * 15_000
+    t["Medicamentos"] = t["Medicamentos"].iloc[0:0]
+    res = _resultado_de(t)
+
+    fig = _figura_de("grafico_heatmap", res, tmp_path, monkeypatch)
+    marcas = [m.get_text() for m in fig.axes[1].get_yticklabels()]
+    plt.close("all")
+    assert len(marcas) >= 2
+    assert all(m.startswith("$ ") for m in marcas)
+
+
+def test_piramide_con_un_nivel_sin_pacientes(tablas, tmp_path, monkeypatch):
+    """Población joven sin crónicos ni urgencias: nadie llega al nivel 3 y el reporte fallaba (NaN)."""
+    import matplotlib.pyplot as plt
+
+    from eps_analytics import riesgo
+
+    t = {nombre: df.copy() for nombre, df in tablas.items()}
+    t["Pacientes"]["Edad"] = 22
+    c = t["ConsultasMedicas"]
+    c["Codigo_CIE10"], c["Diagnostico"], c["Tipo_Atencion"] = "J06.9", "Infección respiratoria", "Consulta"
+    res = _resultado_de(t)
+    assert res.piramide.loc[riesgo.NIVELES[-1], "Pacientes"] == 0
+
+    ax = _figura_de("grafico_piramide", res, tmp_path, monkeypatch).axes[0]
+    etiquetas = [e.get_text() for e in ax.get_yticklabels()]
+    plt.close("all")
+    assert etiquetas[-1] == f"{riesgo.NIVELES[-1]}\nsin pacientes"
+    assert "por paciente" in etiquetas[0]
+
+
 def test_excel_no_convierte_textos_en_formulas(engine, tmp_path):
     """Un texto de la base que empieza con "=" se exporta como texto, no como fórmula ejecutable."""
     consultas = database.cargar_dataset(engine)
