@@ -32,6 +32,31 @@ def test_excel_formato_moneda(resultado, tmp_path):
     assert "$" in hoja.cell(row=2, column=col).number_format
 
 
+def test_excel_reparte_tablas_que_no_caben_en_una_hoja(resultado, tmp_path, monkeypatch):
+    # Una hoja de Excel admite 1.048.576 filas; se simula un límite de 200 para no escribir
+    # un millón de consultas. pandas aplica el mismo límite y lanza «This sheet is too large!».
+    from pandas.io.formats.excel import ExcelFormatter
+
+    from eps_analytics.reporting import excel
+
+    monkeypatch.setattr(ExcelFormatter, "max_rows", 200)
+    monkeypatch.setattr(excel, "FILAS_MAX_HOJA", 200, raising=False)
+    consultas = int(resultado.kpis["consultas"])
+    assert consultas > 2 * 199  # el detalle ocupa al menos tres hojas
+
+    libro = load_workbook(generar_excel(resultado, tmp_path / "reporte.xlsx"))
+    detalle = [h for h in libro.sheetnames if h == "Detalle" or h.startswith("Detalle (")]
+    assert detalle[:2] == ["Detalle", "Detalle (2)"]
+    assert sum(libro[h].max_row - 1 for h in detalle) == consultas
+    assert all(libro[h].max_row <= 200 for h in detalle)
+    # Cada parte repite el encabezado; ninguna consulta se pierde ni se repite
+    assert [c.value for c in libro["Detalle (2)"][1]] == [c.value for c in libro["Detalle"][1]]
+    ids = [fila[0] for h in detalle for fila in libro[h].iter_rows(min_row=2, values_only=True)]
+    assert len(set(ids)) == consultas
+    pacientes = [h for h in libro.sheetnames if h.startswith("Pacientes por Riesgo")]
+    assert sum(libro[h].max_row - 1 for h in pacientes) == resultado.kpis["pacientes"]
+
+
 def test_graficos_se_generan(resultado, tmp_path):
     rutas = generar_graficos(resultado, tmp_path)
     assert {r.name for r in rutas} == set(GRAFICOS)

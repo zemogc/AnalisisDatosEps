@@ -114,3 +114,47 @@ def test_validacion_sin_gasto_futuro_en_nivel_1_no_da_infinito():
     assert val["Gasto_Futuro_Por_Paciente"].iloc[0] == 0
     assert val["Gasto_Futuro_Por_Paciente"].iloc[-1] > 0
     assert val["Razon_vs_Nivel_1"].isna().all()
+
+
+def test_cronicas_con_codigos_en_formato_rips():
+    """Los RIPS traen el CIE-10 sin punto y con X de relleno (E119, I10X): siguen siendo crónicos."""
+    consultas = pd.DataFrame(
+        {
+            "ID_Consulta": [1, 2, 3, 4, 5],
+            "ID_Paciente": [1, 1, 2, 3, 3],
+            "Edad": [50, 50, 40, 30, 30],
+            "Sexo": ["F", "F", "M", "F", "F"],
+            "EPS": ["Sanitas"] * 5,
+            "Fecha_Consulta": pd.to_datetime(
+                ["2024-01-10", "2024-02-10", "2024-03-10", "2024-04-10", "2024-05-10"]
+            ),
+            "Tipo_Atencion": ["Medicina general"] * 5,
+            "Codigo_CIE10": ["E119", "I10X", " i25.1 ", "J069", "Z000"],
+            "Diagnostico": ["Diabetes", "Hipertensión", "Cardiopatía", "IRA", "Control"],
+            "Costo_Consulta": [60_000.0] * 5,
+            "Costo_Medicamentos": [0.0] * 5,
+        }
+    )
+    perfiles = riesgo.perfil_pacientes(an.preparar(consultas))
+    assert perfiles.loc[1, "Cronicas"] == ["E11.9", "I10"]
+    assert perfiles.loc[2, "Cronicas"] == ["I25.1"]
+    assert perfiles.loc[3, "Cronicas"] == []
+    # Con las dos crónicas suma multimorbilidad: 45-64 (1) + HTA (2) + DM2 (2) + multimorbilidad (1)
+    fila = riesgo.puntuar(perfiles).loc[1]
+    assert "Multimorbilidad" in fila["Factores"]
+    assert fila["Nivel"] != riesgo.NIVELES[0]
+
+
+def test_clave_cie10_normaliza_formatos():
+    codigos = pd.Series(["E11.9", "e119", " E119 ", "I10", "I10X", "i10x", "A09X", "J06.9", "C50-9"])
+    assert riesgo.clave_cie10(codigos).tolist() == [
+        "E119",
+        "E119",
+        "E119",
+        "I10",
+        "I10",
+        "I10",
+        "A09",
+        "J069",
+        "C509",
+    ]

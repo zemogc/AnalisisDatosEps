@@ -98,6 +98,23 @@ def test_mape():
     assert fc.mape([100, 200], [110, 180]) == pytest.approx(0.1)
 
 
+def test_backtest_mide_modelo_e_ingenuo_en_los_mismos_meses():
+    # Sin consultas en octubre de 2023, el ingenuo no tiene dato para octubre de 2024 (en la
+    # ventana de prueba). Ese mes, con un costo atípico que el modelo no puede anticipar, no debe
+    # contar solo contra el modelo.
+    mensual = _mensual_estacional(["2023-10-01"])
+    mensual.loc["2024-10-01", "Costo_Total"] *= 5
+    entrenamiento = mensual.loc[:"2024-08-01"]
+    prueba = mensual.loc["2024-09-01":"2025-02-01"]
+    pred = fc.pronosticar_costo(entrenamiento, 6).tabla["Pronostico"].reindex(prueba.index)
+    comparables = prueba.index != pd.Timestamp("2024-10-01")
+
+    res = fc.pronosticar_mensual(mensual.loc[:"2025-02-01"], horizonte=6)["Costo_Total"]
+    assert res.mape_ingenuo == 0.0
+    assert res.mape_modelo == pytest.approx(fc.mape(prueba["Costo_Total"][comparables], pred[comparables]))
+    assert res.mape_modelo < 0.05
+
+
 def test_tabla_pronostico_une_columnas():
     consultas = serie_sintetica(24)
     tabla = fc.tabla_pronostico(

@@ -154,7 +154,9 @@ def _evaluar(
     validos = ~np.isnan(ingenuo)
     if not validos.any():
         return resultado
-    resultado.mape_modelo = mape(real, pred)
+    # Los dos errores se miden en los mismos meses: si al ingenuo le falta el mes de hace un año,
+    # ese mes tampoco cuenta para el modelo (si no, se comparan promedios de meses distintos)
+    resultado.mape_modelo = mape(real[validos], pred[validos])
     resultado.mape_ingenuo = mape(real[validos], ingenuo[validos])
     return resultado
 
