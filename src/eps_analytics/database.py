@@ -144,6 +144,17 @@ def tiene_datos(engine: Engine) -> bool:
         return conn.execute(select(func.count()).select_from(pacientes)).scalar_one() > 0
 
 
+def tablas_con_datos(engine: Engine) -> list[str]:
+    """Tablas del modelo que existen y tienen registros, aunque falte alguna de las otras."""
+    existentes = set(inspect(engine).get_table_names())
+    with engine.connect() as conn:
+        return [
+            tabla.name
+            for tabla in metadata.sorted_tables
+            if tabla.name in existentes and conn.execute(select(tabla).limit(1)).first() is not None
+        ]
+
+
 def esquema_existe(engine: Engine) -> bool:
     existentes = set(inspect(engine).get_table_names())
     return all(t in existentes for t in TABLAS)

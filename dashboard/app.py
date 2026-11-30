@@ -48,6 +48,15 @@ def cargar() -> tuple[pd.DataFrame, pd.DataFrame]:
     engine = database.get_engine(load_settings().db_url)
     try:
         if not database.esquema_existe(engine):
+            con_datos = database.tablas_con_datos(engine)
+            if con_datos:
+                # Una base real a la que le falta una tabla (p. ej. sin Medicamentos): cargar la demo
+                # mezclaría pacientes sintéticos con los reales
+                raise RuntimeError(
+                    f"La base tiene datos en {', '.join(con_datos)} pero le faltan tablas del modelo "
+                    f"({', '.join(database.TABLAS)}): créalas con sql/01_schema.sql. "
+                    "No se cargan datos de demostración sobre una base con datos."
+                )
             # Primer arranque sin base: se crea la demo para que el dashboard funcione de inmediato
             database.crear_esquema(engine)
             database.cargar_tablas(engine, synthetic.generar_datos())

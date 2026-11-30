@@ -111,6 +111,12 @@ def grafico_costo_diagnostico(res: ResultadoAnalisis, ruta: Path) -> Path:
 
 def grafico_tendencia(res: ResultadoAnalisis, ruta: Path) -> Path:
     m = res.mensual
+    if not m.empty:
+        # Un mes sin consultas no tiene fila en la tendencia: sin reindexar, la línea unía febrero con
+        # abril y ocultaba el mes en cero. Se grafica en 0, con la misma media móvil por meses
+        # calendario de analysis.tendencia_mensual (el mes vacío cuenta como costo 0)
+        m = m[["Consultas", "Costo_Total"]].asfreq("MS", fill_value=0)
+        m["Media_Movil_3M"] = m["Costo_Total"].rolling(3, min_periods=1).mean()
     # Dos paneles con eje X compartido en lugar de un gráfico de doble eje
     fig, (ax1, ax2) = plt.subplots(
         2, 1, figsize=(11, 6.4), sharex=True, gridspec_kw={"height_ratios": [1, 1.3]}

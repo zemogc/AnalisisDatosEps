@@ -36,22 +36,25 @@ def _engine():
 def _seed(args: argparse.Namespace) -> int:
     from eps_analytics import database, synthetic
 
+    if args.hasta <= args.desde:
+        # Antes de abrir la base: con SQLite, abrirla ya crea el archivo vacío
+        log.error("--hasta (%s) debe ser posterior a --desde (%s).", args.hasta, args.desde)
+        return 2
     with _engine() as engine:
-        existe = database.esquema_existe(engine)
-        if existe and database.tiene_datos(engine) and not args.reset:
-            log.error("La base ya tiene datos. Usa --reset para regenerarla.")
+        # Se revisa cada tabla que exista, no solo cuando están las tres: una base real con
+        # Pacientes y ConsultasMedicas pero sin Medicamentos recibía los pacientes sintéticos
+        # mezclados con los reales
+        con_datos = database.tablas_con_datos(engine)
+        if con_datos and not args.reset:
+            log.error("La base ya tiene datos (%s). Usa --reset para regenerarla.", ", ".join(con_datos))
             return 1
         tablas = synthetic.generar_datos(
-            n_pacientes=args.pacientes,
-            seed=args.seed,
-            inicio=date.fromisoformat(args.desde),
-            fin=date.fromisoformat(args.hasta),
+            n_pacientes=args.pacientes, seed=args.seed, inicio=args.desde, fin=args.hasta
         )
-        if existe:
-            # Respeta el esquema existente (p. ej. el creado con sql/01_schema.sql)
-            database.vaciar_tablas(engine)
-        else:
-            database.crear_esquema(engine)
+        # Crea solo las tablas que faltan: respeta el esquema existente (p. ej. el de
+        # sql/01_schema.sql, con sus CHECK e índices) y con --reset vacía también lo que ya había
+        database.crear_esquema(engine)
+        database.vaciar_tablas(engine)
         database.cargar_tablas(engine, tablas)
         destino = engine.url.render_as_string(hide_password=True).replace("%3A", ":")
     resumen = ", ".join(f"{k}: {fmt.numero(len(v))}" for k, v in tablas.items())
@@ -120,6 +123,28 @@ def _dashboard(args: argparse.Namespace) -> int:
     return subprocess.call(cmd)
 
 
+def _entero(minimo: int):
+    """Tipo de argparse: entero >= ``minimo`` (un mensaje de uso en vez de un traceback)."""
+
+    def convertir(valor: str) -> int:
+        try:
+            numero = int(valor)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"se esperaba un número entero: {valor!r}") from None
+        if numero < minimo:
+            raise argparse.ArgumentTypeError(f"debe ser mayor o igual que {minimo}: {numero}")
+        return numero
+
+    return convertir
+
+
+def _fecha(valor: str) -> date:
+    try:
+        return date.fromisoformat(valor)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"fecha inválida {valor!r}: usa AAAA-MM-DD") from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="eps-analytics", description="Análisis de costos de atención en salud por EPS."
@@ -129,10 +154,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="comando", required=True)
 
     p_seed = sub.add_parser("seed", help="Genera datos sintéticos y los carga en la base")
-    p_seed.add_argument("--pacientes", type=int, default=2000)
-    p_seed.add_argument("--seed", type=int, default=42, help="Semilla aleatoria (reproducible)")
-    p_seed.add_argument("--desde", default="2024-01-01", help="Fecha inicial (AAAA-MM-DD)")
-    p_seed.add_argument("--hasta", default="2025-12-31", help="Fecha final (AAAA-MM-DD)")
+    p_seed.add_argument("--pacientes", type=_entero(1), default=2000)
+    p_seed.add_argument("--seed", type=_entero(0), default=42, help="Semilla aleatoria (reproducible)")
+    p_seed.add_argument("--desde", type=_fecha, default="2024-01-01", help="Fecha inicial (AAAA-MM-DD)")
+    p_seed.add_argument("--hasta", type=_fecha, default="2025-12-31", help="Fecha final (AAAA-MM-DD)")
     p_seed.add_argument("--reset", action="store_true", help="Reemplaza los datos existentes")
     p_seed.set_defaults(func=_seed)
 
