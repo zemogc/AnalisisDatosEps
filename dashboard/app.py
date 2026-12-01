@@ -18,7 +18,7 @@ from eps_analytics import database, riesgo, synthetic
 from eps_analytics import forecast as fc
 from eps_analytics import formatting as fmt
 from eps_analytics.config import load_settings
-from eps_analytics.reporting.excel import sin_caracteres_de_control
+from eps_analytics.reporting.excel import csv_para_excel, sin_caracteres_de_control
 
 AZUL = "#2a78d6"
 NARANJA = "#eb6834"
@@ -616,9 +616,8 @@ with tab_datos:
     ]
     st.dataframe(df[columnas], hide_index=True, width="stretch", height=360)
     d1, d2, _ = st.columns([1, 1, 4])
-    d1.download_button(
-        "⬇️ CSV", df[columnas].to_csv(index=False).encode("utf-8"), "consultas_eps.csv", "text/csv"
-    )
+    # Con BOM y sin textos que Excel ejecute como fórmula, como la descarga en Excel
+    d1.download_button("⬇️ CSV", csv_para_excel(df[columnas]), "consultas_eps.csv", "text/csv")
     d2.download_button(
         "⬇️ Excel",
         a_excel(df[columnas]),

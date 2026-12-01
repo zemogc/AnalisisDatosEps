@@ -89,8 +89,28 @@ def costos_por_eps(df: pd.DataFrame) -> pd.DataFrame:
     return _resumen(df, "EPS").sort_values("Costo_Total", ascending=False)
 
 
+def _diagnostico_por_codigo(df: pd.DataFrame) -> pd.DataFrame:
+    """Una sola descripción por código CIE-10, y distinta para cada código.
+
+    La descripción se guarda por consulta: el mismo ``I10`` llega como "Hipertensión esencial" y
+    "HIPERTENSION ESENCIAL (PRIMARIA)" según quién lo registró, y partía el diagnóstico en varias
+    filas del Pareto; dos códigos con el mismo texto se promediaban juntos en la matriz. Cada código
+    toma su descripción más frecuente (en empate, la primera en orden alfabético) y, si otro código
+    tiene la misma, se le agrega el código.
+    """
+    if "Codigo_CIE10" not in df:
+        return df
+    conteo = df.groupby(["Codigo_CIE10", "Diagnostico"], observed=True).size().reset_index(name="n")
+    conteo = conteo.sort_values(["n", "Diagnostico"], ascending=[False, True])
+    nombre = conteo.drop_duplicates("Codigo_CIE10").set_index("Codigo_CIE10")["Diagnostico"].astype(object)
+    repetido = nombre.duplicated(keep=False)
+    nombre[repetido] = [f"{n} ({c})" for c, n in nombre[repetido].items()]
+    return df.assign(Diagnostico=df["Codigo_CIE10"].map(nombre))
+
+
 def costos_por_diagnostico(df: pd.DataFrame) -> pd.DataFrame:
-    res = _resumen(df, ["Codigo_CIE10", "Diagnostico"] if "Codigo_CIE10" in df else "Diagnostico")
+    por = ["Codigo_CIE10", "Diagnostico"] if "Codigo_CIE10" in df else "Diagnostico"
+    res = _resumen(_diagnostico_por_codigo(df), por)
     res = res.sort_values("Costo_Total", ascending=False)
     res["Participacion_Acumulada"] = res["Participacion"].cumsum()
     return res
@@ -123,7 +143,10 @@ def tendencia_mensual(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def matriz_eps_diagnostico(df: pd.DataFrame, valor: str = "Costo_Total", agg: str = "mean") -> pd.DataFrame:
-    return df.pivot_table(index="Diagnostico", columns="EPS", values=valor, aggfunc=agg)
+    # Mismas filas que el Pareto de costos_por_diagnostico: el heatmap se ordena con ellas
+    return _diagnostico_por_codigo(df).pivot_table(
+        index="Diagnostico", columns="EPS", values=valor, aggfunc=agg
+    )
 
 
 def top_medicamentos(meds: pd.DataFrame, n: int = 10) -> pd.DataFrame:

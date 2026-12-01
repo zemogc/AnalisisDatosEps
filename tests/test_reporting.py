@@ -247,10 +247,57 @@ def test_excel_quita_caracteres_de_control(engine, tmp_path):
     """Un tabulador vertical o un \\x1f pegados en un texto hacían fallar openpyxl (IllegalCharacterError)."""
     consultas = database.cargar_dataset(engine)
     primera = consultas.index[0]
-    consultas.loc[primera, "Diagnostico"] = "Lumbalgia\x0bcrónica"
+    # En todas las consultas del código: el Pareto muestra la descripción más frecuente de cada código
+    mismo_codigo = consultas["Codigo_CIE10"] == consultas.loc[primera, "Codigo_CIE10"]
+    consultas.loc[mismo_codigo, "Diagnostico"] = "Lumbalgia\x0bcrónica"
     consultas.loc[primera, "Nombre"] = "Ana\x1f Ruiz"
     res = ejecutar_analisis(consultas, database.cargar_medicamentos(engine))
     libro = load_workbook(generar_excel(res, tmp_path / "reporte.xlsx"))
     textos = {c.value for fila in libro["Detalle"].iter_rows(min_row=2) for c in fila}
     assert {"Lumbalgiacrónica", "Ana Ruiz"} <= textos
     assert "Lumbalgiacrónica" in {c.value for c in libro["Por Diagnóstico"]["B"]}
+
+
+def test_csv_para_excel_neutraliza_formulas_y_lleva_bom():
+    """El CSV del dashboard se abre en Excel: sin BOM rompía las tildes y ejecutaba textos con "="."""
+    import codecs
+    import csv
+    import io
+
+    import pandas as pd
+
+    from eps_analytics.reporting.excel import csv_para_excel
+
+    df = pd.DataFrame(
+        {
+            "Ciudad": [
+                '=HYPERLINK("http://ejemplo.invalid","Ver")',
+                "+57 300",
+                "-2+3",
+                "@SUMA(A1)",
+                "Bogotá",
+            ],
+            "Diagnostico": ["\t=1+1", "\r=1+1", "Lumbalgia", None, "Infección respiratoria aguda"],
+            "Costo_Total": [-1.5, 10.0, 20.0, 30.0, 40.0],
+        }
+    )
+    datos = csv_para_excel(df)
+    assert datos.startswith(codecs.BOM_UTF8)
+    filas = list(csv.reader(io.StringIO(datos.decode("utf-8-sig"))))
+    assert filas[0] == ["Ciudad", "Diagnostico", "Costo_Total"]
+    assert [f[0] for f in filas[1:]] == [
+        '\'=HYPERLINK("http://ejemplo.invalid","Ver")',
+        "'+57 300",
+        "'-2+3",
+        "'@SUMA(A1)",
+        "Bogotá",
+    ]
+    assert [f[1] for f in filas[1:]] == [
+        "'\t=1+1",
+        "'\r=1+1",
+        "Lumbalgia",
+        "",
+        "Infección respiratoria aguda",
+    ]
+    # Los números no son texto: un costo negativo (nota crédito) no se toca
+    assert [f[2] for f in filas[1:]] == ["-1.5", "10.0", "20.0", "30.0", "40.0"]

@@ -155,3 +155,70 @@ def test_ejecutar_analisis_con_un_mes_sin_costo_omite_el_pronostico():
     meds = pd.DataFrame(columns=["ID_Medicamento", "ID_Consulta", "Nombre_Medicamento", "Cantidad", "Costo"])
     res = an.ejecutar_analisis(df, meds)
     assert res.pronostico == {}
+
+
+def _consultas_dx(filas: list[tuple[str, str, float]]) -> pd.DataFrame:
+    return an.preparar(
+        pd.DataFrame(
+            [
+                {
+                    "ID_Consulta": i,
+                    "ID_Paciente": i,
+                    "Edad": 50,
+                    "Sexo": "F",
+                    "EPS": "Sanitas",
+                    "Fecha_Consulta": "2024-01-10",
+                    "Codigo_CIE10": codigo,
+                    "Diagnostico": nombre,
+                    "Costo_Consulta": costo,
+                    "Costo_Medicamentos": 0.0,
+                }
+                for i, (codigo, nombre, costo) in enumerate(filas, start=1)
+            ]
+        )
+    )
+
+
+def test_pareto_no_parte_un_codigo_registrado_con_descripciones_distintas():
+    # El mismo I10 escrito por dos IPS distintas: es un solo diagnóstico y encabeza el gasto
+    df = _consultas_dx(
+        [
+            ("I10", "Hipertensión esencial", 100.0),
+            ("I10", "Hipertensión esencial", 100.0),
+            ("I10", "HIPERTENSION ESENCIAL (PRIMARIA)", 400.0),
+            ("J06.9", "Infección respiratoria aguda", 250.0),
+        ]
+    )
+    pareto = an.costos_por_diagnostico(df)
+    assert list(pareto.index) == [("I10", "Hipertensión esencial"), ("J06.9", "Infección respiratoria aguda")]
+    assert list(pareto["Costo_Total"]) == [600.0, 250.0]
+    assert pareto["Participacion_Acumulada"].iloc[-1] == pytest.approx(1.0)
+    # El heatmap usa las filas del Pareto: el promedio de I10 incluye las tres consultas
+    matriz = an.matriz_eps_diagnostico(df)
+    assert list(matriz.index) == ["Hipertensión esencial", "Infección respiratoria aguda"]
+    assert matriz.loc["Hipertensión esencial", "Sanitas"] == pytest.approx(200.0)
+
+
+def test_matriz_no_mezcla_codigos_distintos_con_la_misma_descripcion():
+    # Dos códigos con el mismo texto genérico: el heatmap promediaba ambos en una sola fila y
+    # el Pareto mostraba dos barras con la misma etiqueta, una encima de la otra en el dashboard
+    df = _consultas_dx(
+        [
+            ("J06.9", "Infección respiratoria", 100.0),
+            ("J22", "Infección respiratoria", 900.0),
+            ("M54.5", "Lumbalgia", 50.0),
+        ]
+    )
+    pareto = an.costos_por_diagnostico(df)
+    etiquetas = pareto.index.get_level_values("Diagnostico")
+    assert etiquetas.is_unique
+    matriz = an.matriz_eps_diagnostico(df)
+    assert sorted(matriz.index) == sorted(etiquetas)
+    assert matriz.loc[etiquetas[0], "Sanitas"] == pytest.approx(900.0)  # J22, sin mezclar con J06.9
+    assert matriz.loc[etiquetas[1], "Sanitas"] == pytest.approx(100.0)
+
+
+def test_pareto_sin_codigo_cie10_agrupa_por_descripcion():
+    pareto = an.costos_por_diagnostico(_consultas_por_mes({"2024-01": 100.0, "2024-02": 50.0}))
+    assert list(pareto.index) == ["Lumbalgia"]
+    assert pareto["Costo_Total"].iloc[0] == 150.0

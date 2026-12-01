@@ -1,6 +1,8 @@
 """Dashboard (requiere el extra `dashboard`; sin streamlit se omite)."""
 
 import base64
+import codecs
+import io
 import json
 from pathlib import Path
 
@@ -127,3 +129,43 @@ def test_mapa_de_calor_colorea_celdas_de_promedio_cero(tmp_path, monkeypatch):
     assert (reales == 0).any()
     # Toda celda con consultas tiene color (finito); solo quedan vacías las combinaciones sin datos
     np.testing.assert_array_equal(np.isfinite(z), ~np.isnan(reales))
+
+
+def _descargas(app, monkeypatch) -> dict[str, bytes]:
+    """Ejecuta la app y devuelve el contenido de cada st.download_button por nombre de archivo."""
+    from streamlit.runtime.memory_media_file_storage import MemoryMediaFileStorage
+    from streamlit.testing.v1 import app_test
+
+    archivos: dict[str, bytes] = {}
+
+    class Registro(MemoryMediaFileStorage):
+        def load_and_get_id(self, path_or_data, mimetype, kind, filename=None):
+            archivos[filename] = path_or_data
+            return super().load_and_get_id(path_or_data, mimetype, kind, filename)
+
+    monkeypatch.setattr(app_test, "MemoryMediaFileStorage", Registro)
+    app.run()
+    assert not app.exception, [e.message for e in app.exception]
+    return archivos
+
+
+def test_csv_no_ejecuta_textos_como_formulas_en_excel(tmp_path, monkeypatch):
+    """Una ciudad o un diagnóstico que empieza con "=" llegaba tal cual al CSV: Excel lo ejecutaba."""
+    tablas = synthetic.generar_datos(n_pacientes=200)
+    tablas["Pacientes"].loc[0, "Ciudad"] = '=HYPERLINK("http://ejemplo.invalid","Ver")'
+    tablas["ConsultasMedicas"].loc[0, "Diagnostico"] = "@SUMA(A1)"
+    app = _crear_app(tmp_path, monkeypatch, tablas)
+    csv = _descargas(app, monkeypatch)["consultas_eps.csv"]
+    texto = pd.read_csv(io.BytesIO(csv), encoding="utf-8-sig")
+    for columna in ("Ciudad", "Diagnostico"):
+        celdas = texto[columna].dropna().astype(str)
+        assert not celdas.str.match(r"[=+\-@]").any(), celdas[celdas.str.match(r"[=+\-@]")].head().tolist()
+    assert '\'=HYPERLINK("http://ejemplo.invalid","Ver")' in set(texto["Ciudad"])
+
+
+def test_csv_conserva_las_tildes_al_abrirlo_en_excel(tmp_path, monkeypatch):
+    """Sin BOM, Excel lee el CSV como ANSI y muestra «BogotÃ¡» e «InfecciÃ³n respiratoria aguda»."""
+    app = _crear_app(tmp_path, monkeypatch, synthetic.generar_datos(n_pacientes=200))
+    csv = _descargas(app, monkeypatch)["consultas_eps.csv"]
+    assert csv.startswith(codecs.BOM_UTF8)
+    assert "Bogotá" in set(pd.read_csv(io.BytesIO(csv), encoding="utf-8-sig")["Ciudad"])

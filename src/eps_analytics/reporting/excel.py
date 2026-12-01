@@ -109,6 +109,28 @@ def sin_caracteres_de_control(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+# Al abrir un CSV, Excel toma como fórmula la celda que empieza con cualquiera de estos caracteres
+_INICIO_DE_FORMULA = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_para_excel(df: pd.DataFrame) -> bytes:
+    """CSV para abrir en Excel: UTF-8 con BOM y sin textos que Excel ejecute como fórmulas.
+
+    Sin BOM, Excel lee el archivo como ANSI y muestra «BogotÃ¡». Un texto de la base que empieza
+    con "=", "+", "-" o "@" (``=HYPERLINK(...)`` en un nombre o una ciudad) se ejecutaría al
+    abrirlo: se antepone un apóstrofo, como recomienda OWASP. Los números no cambian.
+    """
+
+    def literal(valor):
+        return f"'{valor}" if isinstance(valor, str) and valor.startswith(_INICIO_DE_FORMULA) else valor
+
+    out = df.copy()
+    for i, tipo in enumerate(out.dtypes):
+        if pd.api.types.is_object_dtype(tipo) or pd.api.types.is_string_dtype(tipo):
+            out.isetitem(i, out.iloc[:, i].map(literal))
+    return out.to_csv(index=False).encode("utf-8-sig")
+
+
 def _hoja(writer: pd.ExcelWriter, nombre: str, df: pd.DataFrame, index: bool = True) -> Worksheet:
     datos = sin_caracteres_de_control(df.reset_index() if index else df)
     datos.to_excel(writer, sheet_name=nombre, index=False)
