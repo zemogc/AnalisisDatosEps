@@ -7,6 +7,7 @@ producción y SQLite en desarrollo/pruebas.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -23,9 +24,11 @@ from sqlalchemy import (
     create_engine,
     func,
     inspect,
+    make_url,
     select,
     text,
 )
+from sqlalchemy.engine import URL
 
 metadata = MetaData()
 
@@ -118,12 +121,45 @@ CONSULTA_MEDICAMENTOS = text(
 
 def get_engine(db_url: str) -> Engine:
     """Crea el engine; para SQLite garantiza que exista la carpeta del archivo."""
-    if db_url.startswith("sqlite:///") and db_url != "sqlite:///:memory:":
-        Path(db_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
-    if db_url.startswith("mssql+pyodbc"):
+    # Se decide por el dialecto y el driver, no por el prefijo del texto: sqlite+pysqlite:///... es
+    # el mismo SQLite y mssql://... usa pyodbc por defecto
+    url = make_url(db_url)
+    backend, driver = url.get_backend_name().lower(), url.get_driver_name().lower()
+    en_memoria = url.database in (None, "", ":memory:") or url.query.get("mode") == "memory"
+    if backend == "sqlite" and not en_memoria:
+        Path(url.database.removeprefix("file:")).parent.mkdir(parents=True, exist_ok=True)
+    if backend == "mssql" and driver == "pyodbc":
         # Inserciones por lotes en el driver: de minutos a segundos en cargas grandes
         return create_engine(db_url, fast_executemany=True)
     return create_engine(db_url)
+
+
+# Claves con contraseña en la query de la URL: pyodbc pasa PWD=... tal cual a la cadena ODBC
+_CLAVES_SECRETAS = {"pwd", "password"}
+# PWD=valor o PWD={valor con ; y }} escapadas} dentro de odbc_connect
+_PWD_ODBC = re.compile(r"(?i)\b(pwd|password)(\s*=\s*)(\{(?:[^}]|\}\})*\}|[^;]*)")
+
+
+def url_para_mostrar(url: str | URL) -> str:
+    """La URL de conexión apta para logs: sin contraseña, tampoco la que va en la query.
+
+    ``hide_password`` de SQLAlchemy solo oculta ``usuario:clave@``; con SQL Server es común pasar
+    la clave como ``PWD=`` en la query o dentro de ``odbc_connect``, y ahí quedaba a la vista.
+    """
+    url = make_url(url)
+
+    def ocultar(clave: str, valor: str) -> str:
+        if clave.lower() in _CLAVES_SECRETAS:
+            return "***"
+        if clave.lower() == "odbc_connect":
+            return _PWD_ODBC.sub(r"\1\2***", valor)
+        return valor
+
+    query = {
+        clave: tuple(ocultar(clave, v) for v in valor) if isinstance(valor, tuple) else ocultar(clave, valor)
+        for clave, valor in url.query.items()
+    }
+    return url.set(query=query).render_as_string(hide_password=True).replace("%3A", ":")
 
 
 def crear_esquema(engine: Engine, reset: bool = False) -> None:

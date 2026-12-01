@@ -53,7 +53,7 @@ def _seed(args: argparse.Namespace) -> int:
         else:
             database.crear_esquema(engine)
         database.cargar_tablas(engine, tablas)
-        destino = engine.url.render_as_string(hide_password=True).replace("%3A", ":")
+        destino = database.url_para_mostrar(engine.url)
     resumen = ", ".join(f"{k}: {fmt.numero(len(v))}" for k, v in tablas.items())
     log.info("Base poblada en %s (%s)", destino, resumen)
     return 0

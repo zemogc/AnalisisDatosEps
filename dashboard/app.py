@@ -87,6 +87,17 @@ def a_excel(df: pd.DataFrame) -> bytes:
 
 datos, meds = cargar()
 
+if datos.empty:
+    # Esquema creado sin datos (p. ej. con sql/01_schema.sql antes de seed): sin fechas ni edades,
+    # los filtros no tienen rango. Se limpia la caché para que, al recargar tras cargar datos, se lean.
+    cargar.clear()
+    st.title("🏥 Costos de atención en salud por EPS")
+    st.info(
+        "La base no tiene consultas registradas. Carga datos con `eps-analytics seed` (o los tuyos) "
+        "y recarga la página."
+    )
+    st.stop()
+
 # ----------------------------------------------------------------- filtros
 with st.sidebar:
     st.header("Filtros")
