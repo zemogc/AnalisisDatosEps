@@ -156,3 +156,16 @@ def test_cli_report_con_pacientes_sin_consultas(tablas, tmp_path, monkeypatch):
     eng.dispose()
     assert main(["report", "-o", str(tmp_path / "salida")]) == 1
     assert not (tmp_path / "salida" / "reporte_eps.xlsx").exists()
+
+
+def test_excel_quita_caracteres_de_control(engine, tmp_path):
+    """Un tabulador vertical o un \\x1f pegados en un texto hacían fallar openpyxl (IllegalCharacterError)."""
+    consultas = database.cargar_dataset(engine)
+    primera = consultas.index[0]
+    consultas.loc[primera, "Diagnostico"] = "Lumbalgia\x0bcrónica"
+    consultas.loc[primera, "Nombre"] = "Ana\x1f Ruiz"
+    res = ejecutar_analisis(consultas, database.cargar_medicamentos(engine))
+    libro = load_workbook(generar_excel(res, tmp_path / "reporte.xlsx"))
+    textos = {c.value for fila in libro["Detalle"].iter_rows(min_row=2) for c in fila}
+    assert {"Lumbalgiacrónica", "Ana Ruiz"} <= textos
+    assert "Lumbalgiacrónica" in {c.value for c in libro["Por Diagnóstico"]["B"]}
