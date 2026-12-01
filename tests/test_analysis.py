@@ -155,3 +155,13 @@ def test_ejecutar_analisis_con_un_mes_sin_costo_omite_el_pronostico():
     meds = pd.DataFrame(columns=["ID_Medicamento", "ID_Consulta", "Nombre_Medicamento", "Cantidad", "Costo"])
     res = an.ejecutar_analisis(df, meds)
     assert res.pronostico == {}
+
+
+def test_preparar_normaliza_el_codigo_de_sexo():
+    # Con la intercalación por defecto de SQL Server (sin distinguir mayúsculas) el CHECK
+    # Sexo IN ('F', 'M') de sql/01_schema.sql acepta 'f' y 'm': esas pacientes no entraban en el
+    # filtro «Mujeres» del dashboard ni en el gráfico por grupo etario y sexo
+    df = _consultas_por_mes({"2024-01": 100.0, "2024-02": 100.0, "2024-03": 100.0}).assign(
+        Sexo=["f", " M", "F"]
+    )
+    assert list(an.preparar(df)["Sexo"]) == ["F", "M", "F"]

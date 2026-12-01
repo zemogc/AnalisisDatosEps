@@ -34,6 +34,9 @@ def preparar(df: pd.DataFrame) -> pd.DataFrame:
         raise ValueError(f"Faltan columnas en el dataset: {sorted(faltantes)}")
     out = df.copy()
     out["Fecha_Consulta"] = pd.to_datetime(out["Fecha_Consulta"])
+    # Sexo es un código F/M. Con la intercalación por defecto de SQL Server (sin distinguir mayúsculas)
+    # el CHECK de sql/01_schema.sql acepta 'f' y 'm', que quedaban fuera de los filtros y gráficos por sexo
+    out["Sexo"] = out["Sexo"].str.strip().str.upper()
     out["Costo_Total"] = out["Costo_Consulta"] + out["Costo_Medicamentos"]
     out["Mes"] = out["Fecha_Consulta"].dt.to_period("M").dt.to_timestamp()
     out["Grupo_Etario"] = pd.cut(out["Edad"], bins=_CORTES_EDAD, labels=GRUPOS_ETARIOS).astype(

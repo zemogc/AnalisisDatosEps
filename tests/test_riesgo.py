@@ -114,3 +114,25 @@ def test_validacion_sin_gasto_futuro_en_nivel_1_no_da_infinito():
     assert val["Gasto_Futuro_Por_Paciente"].iloc[0] == 0
     assert val["Gasto_Futuro_Por_Paciente"].iloc[-1] > 0
     assert val["Razon_vs_Nivel_1"].isna().all()
+
+
+def test_urgencias_se_cuentan_sin_importar_mayusculas_ni_espacios():
+    # Tipo_Atencion es texto libre (NVARCHAR sin CHECK): un sistema de origen que escribe «URGENCIAS»
+    # o «Urgencias » dejaba al paciente sin los puntos de urgencias del puntaje de riesgo
+    tipos = ["URGENCIAS", "Urgencias ", " urgencias", "Medicina general"]
+    df = pd.DataFrame(
+        {
+            "ID_Consulta": [1, 2, 3, 4],
+            "ID_Paciente": [1, 1, 1, 2],
+            "EPS": "Sanitas",
+            "Edad": 30,
+            "Sexo": "F",
+            "Tipo_Atencion": tipos,
+            "Codigo_CIE10": "J06.9",
+            "Costo_Total": 100_000.0,
+        }
+    )
+    perfil = riesgo.perfil_pacientes(df)
+    assert perfil.loc[1, "Urgencias"] == 3
+    assert perfil.loc[2, "Urgencias"] == 0
+    assert "3 urgencias" in riesgo.puntuar(perfil).loc[1, "Factores"]

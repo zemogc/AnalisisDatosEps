@@ -127,3 +127,22 @@ def test_mapa_de_calor_colorea_celdas_de_promedio_cero(tmp_path, monkeypatch):
     assert (reales == 0).any()
     # Toda celda con consultas tiene color (finito); solo quedan vacías las combinaciones sin datos
     np.testing.assert_array_equal(np.isfinite(z), ~np.isnan(reales))
+
+
+def test_filtro_mujeres_incluye_el_sexo_en_minuscula(tmp_path, monkeypatch):
+    """SQL Server con su intercalación por defecto acepta 'f' en el CHECK de Sexo: el filtro las perdía."""
+    tablas = synthetic.generar_datos(n_pacientes=300)
+    p = tablas["Pacientes"]
+    mujeres = p["Sexo"] == "F"
+    p.loc[mujeres, "Sexo"] = "f"
+    app = _crear_app(tmp_path, monkeypatch, tablas)
+    app.run()
+    app.sidebar.radio[0].set_value("Mujeres")  # Sexo
+    app.run()
+    assert not app.exception, [e.message for e in app.exception]
+    assert not app.warning, [w.value for w in app.warning]
+    pacientes = next(m for m in app.metric if m.label == "Pacientes")
+    consultas_mujeres = tablas["ConsultasMedicas"]["ID_Paciente"].isin(p.loc[mujeres, "ID_Paciente"])
+    assert consultas_mujeres.sum() > 0
+    assert app.caption[0].value.startswith(f"{consultas_mujeres.sum():,}".replace(",", "."))
+    assert pacientes.value != "0"

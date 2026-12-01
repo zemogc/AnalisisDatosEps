@@ -32,6 +32,14 @@ CORTE_NIVEL_2 = 3
 CORTE_NIVEL_3 = 7
 
 
+def _es_urgencia(tipos: pd.Series) -> pd.Series:
+    """Tipo_Atencion es texto libre: «URGENCIAS» o «Urgencias » también son urgencias.
+
+    SQL Server compara sin distinguir mayúsculas e ignora los espacios finales; aquí se hace igual.
+    """
+    return tipos.astype(str).str.strip().str.casefold() == "urgencias"
+
+
 def perfil_pacientes(df: pd.DataFrame) -> pd.DataFrame:
     """Una fila por paciente con las variables que alimentan el puntaje."""
     base = df.groupby("ID_Paciente").agg(
@@ -39,7 +47,7 @@ def perfil_pacientes(df: pd.DataFrame) -> pd.DataFrame:
         Edad=("Edad", "first"),
         Sexo=("Sexo", "first"),
         Consultas=("ID_Consulta", "count"),
-        Urgencias=("Tipo_Atencion", lambda s: int((s == "Urgencias").sum())),
+        Urgencias=("Tipo_Atencion", lambda s: int(_es_urgencia(s).sum())),
         Gasto_Total=("Costo_Total", "sum"),
     )
     cronicas = (
