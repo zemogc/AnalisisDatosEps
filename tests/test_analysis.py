@@ -1,3 +1,5 @@
+import warnings
+
 import pandas as pd
 import pytest
 
@@ -133,3 +135,23 @@ def test_tendencia_mensual_vacia(mini):
     m = an.tendencia_mensual(mini.iloc[0:0])
     assert m.empty
     assert {"Variacion_Costo", "Media_Movil_3M"} <= set(m.columns)
+
+
+def test_kpis_sin_gasto_no_dan_nan():
+    # Solo consultas gratuitas (p. ej. un programa de vacunación filtrado en el dashboard)
+    df = _consultas_por_mes({"2024-01": 0.0, "2024-02": 0.0})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        k = an.calcular_kpis(df)
+        concentracion = an.concentracion_gasto(df, 0.05)
+    assert k["participacion_medicamentos"] == 0.0
+    assert concentracion == 0.0
+
+
+def test_ejecutar_analisis_con_un_mes_sin_costo_omite_el_pronostico():
+    # El pronóstico trabaja en escala log: un mes de costo 0 lanzaba ValueError y tumbaba el reporte
+    costos = {f"2024-{m:02d}": 100.0 for m in range(1, 9)} | {"2024-05": 0.0}
+    df = _consultas_por_mes(costos).assign(Tipo_Atencion="Medicina general", Codigo_CIE10="M54.5")
+    meds = pd.DataFrame(columns=["ID_Medicamento", "ID_Consulta", "Nombre_Medicamento", "Cantidad", "Costo"])
+    res = an.ejecutar_analisis(df, meds)
+    assert res.pronostico == {}

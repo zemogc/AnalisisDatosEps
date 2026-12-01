@@ -159,6 +159,14 @@ def _evaluar(
     return resultado
 
 
+def pronosticable(mensual: pd.DataFrame) -> bool:
+    """Si ``pronosticar_mensual`` puede ajustar la serie: 4 meses o más, todos con costo positivo.
+
+    El modelo trabaja en escala log; un mes con solo consultas gratuitas (costo 0) no tiene log.
+    """
+    return len(mensual) >= 4 and bool((mensual["Costo_Total"] > 0).all())
+
+
 def pronosticar_mensual(
     mensual: pd.DataFrame, horizonte: int = 6, nivel: float = 0.9
 ) -> dict[str, Pronostico]:

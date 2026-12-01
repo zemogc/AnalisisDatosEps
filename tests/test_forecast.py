@@ -124,3 +124,11 @@ def test_backtest_compara_meses_calendario_aunque_falte_un_mes():
     # Con el hueco dentro de la ventana de prueba, el modelo se compara mes a mes.
     hueco = fc.pronosticar_mensual(_mensual_estacional(["2025-03-01"]), horizonte=6)
     assert hueco["Consultas"].mape_modelo < 1e-6
+
+
+def test_pronosticable_exige_costo_positivo_en_todos_los_meses():
+    m = _mensual_estacional()
+    assert fc.pronosticable(m)
+    assert not fc.pronosticable(m.iloc[:3])
+    m.loc[m.index[5], "Costo_Total"] = 0.0  # un mes con solo consultas gratuitas
+    assert not fc.pronosticable(m)

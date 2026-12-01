@@ -18,6 +18,7 @@ from eps_analytics import database, riesgo, synthetic
 from eps_analytics import forecast as fc
 from eps_analytics import formatting as fmt
 from eps_analytics.config import load_settings
+from eps_analytics.reporting.excel import sin_caracteres_de_control
 
 AZUL = "#2a78d6"
 NARANJA = "#eb6834"
@@ -76,7 +77,7 @@ def estilo(fig: go.Figure, alto: int = 380) -> go.Figure:
 def a_excel(df: pd.DataFrame) -> bytes:
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        df.to_excel(writer, index=False, sheet_name="Consultas")
+        sin_caracteres_de_control(df).to_excel(writer, index=False, sheet_name="Consultas")
         # Un texto que empieza con "=" (diagnóstico, ciudad...) no debe quedar como fórmula
         for fila in writer.sheets["Consultas"].iter_rows():
             for celda in fila:
@@ -133,11 +134,19 @@ if df.empty:
 
 k = an.calcular_kpis(df)
 mensual = an.tendencia_mensual(df).reset_index()
+# Para graficar, meses calendario: un mes sin consultas con los filtros va en 0. Si no, la línea unía
+# febrero con abril y escondía el mes vacío que la media móvil sí cuenta (en 0, como tendencia_mensual)
+calendario = (
+    mensual.set_index("Mes")[["Consultas", "Costo_Total"]]
+    .reindex(pd.date_range(mensual["Mes"].min(), mensual["Mes"].max(), freq="MS", name="Mes"), fill_value=0)
+    .reset_index()
+)
+calendario["Media_Movil_3M"] = calendario["Costo_Total"].rolling(3, min_periods=1).mean()
 c1, c2, c3, c4, c5 = st.columns(5)
 c1.metric(
     "Costo total",
     fmt.cop_compacto(k["costo_total"]),
-    chart_data=mensual["Costo_Total"].tolist(),
+    chart_data=calendario["Costo_Total"].tolist(),
     chart_type="area",
 )
 c2.metric("Pacientes", fmt.numero(k["pacientes"]))
@@ -179,7 +188,7 @@ tab_res, tab_eps, tab_dx, tab_pac, tab_med, tab_pron, tab_datos = st.tabs(
 with tab_res:
     izq, der = st.columns(2)
     fig = px.line(
-        mensual,
+        calendario,
         x="Mes",
         y="Costo_Total",
         markers=True,
@@ -187,8 +196,8 @@ with tab_res:
         color_discrete_sequence=[AZUL],
     )
     fig.add_scatter(
-        x=mensual["Mes"],
-        y=mensual["Media_Movil_3M"],
+        x=calendario["Mes"],
+        y=calendario["Media_Movil_3M"],
         mode="lines",
         name="Media móvil 3M",
         line={"color": "#184f95", "width": 3, "dash": "dot"},
@@ -199,7 +208,9 @@ with tab_res:
     fig.update_xaxes(title=None)
     izq.plotly_chart(estilo(fig), width="stretch")
 
-    fig = px.bar(mensual, x="Mes", y="Consultas", title="Consultas por mes", color_discrete_sequence=[AZUL])
+    fig = px.bar(
+        calendario, x="Mes", y="Consultas", title="Consultas por mes", color_discrete_sequence=[AZUL]
+    )
     fig.update_traces(hovertemplate="%{x|%b %Y}<br>%{y:,} consultas<extra></extra>")
     fig.update_yaxes(title=None)
     fig.update_xaxes(title=None)
@@ -225,26 +236,34 @@ with tab_res:
     )
     izq.plotly_chart(estilo(fig, 320), width="stretch")
 
-    # Histograma sobre log10(costo): los costos en salud tienen cola larga
-    fig = px.histogram(
-        x=np.log10(df["Costo_Total"]),
-        nbins=60,
-        title="Distribución del costo por consulta (escala log)",
-        color_discrete_sequence=[AZUL],
-    )
-    marcas = [1e4, 3e4, 1e5, 3e5, 1e6, 3e6, 1e7, 3e7]
-    fig.update_xaxes(title=None, tickvals=np.log10(marcas), ticktext=[fmt.cop_compacto(m) for m in marcas])
-    fig.update_traces(
-        hovertemplate="%{y:,} consultas<extra></extra>", marker_line={"width": 1, "color": "white"}
-    )
-    fig.update_yaxes(title="Consultas")
-    fig.add_vline(
-        x=np.log10(df["Costo_Total"].median()),
-        line_color="#0b0b0b",
-        annotation_text=f"Mediana {fmt.cop_compacto(df['Costo_Total'].median())}",
-        annotation_position="top right",
-    )
-    der.plotly_chart(estilo(fig, 320), width="stretch")
+    # Histograma sobre log10(costo): los costos en salud tienen cola larga. La escala log no admite 0
+    # (el esquema permite consultas gratuitas): como en charts.py, van a la primera barra
+    costos = df["Costo_Total"]
+    minimo = costos[costos > 0].min()
+    if pd.isna(minimo):
+        der.info("Todas las consultas seleccionadas tienen costo 0: no hay distribución que mostrar.")
+    else:
+        fig = px.histogram(
+            x=np.log10(costos.clip(lower=minimo)),
+            nbins=60,
+            title="Distribución del costo por consulta (escala log)",
+            color_discrete_sequence=[AZUL],
+        )
+        marcas = [1e4, 3e4, 1e5, 3e5, 1e6, 3e6, 1e7, 3e7]
+        fig.update_xaxes(
+            title=None, tickvals=np.log10(marcas), ticktext=[fmt.cop_compacto(m) for m in marcas]
+        )
+        fig.update_traces(
+            hovertemplate="%{y:,} consultas<extra></extra>", marker_line={"width": 1, "color": "white"}
+        )
+        fig.update_yaxes(title="Consultas")
+        fig.add_vline(
+            x=np.log10(max(costos.median(), minimo)),
+            line_color="#0b0b0b",
+            annotation_text=f"Mediana {fmt.cop_compacto(costos.median())}",
+            annotation_position="top right",
+        )
+        der.plotly_chart(estilo(fig, 320), width="stretch")
 
 # ----------------------------------------------------------------- EPS
 with tab_eps:
@@ -320,9 +339,13 @@ with tab_dx:
 
     orden_eps = an.costos_por_eps(df).index
     matriz = an.matriz_eps_diagnostico(df).reindex(index=por_dx["Diagnostico"], columns=orden_eps)
-    # Color en escala logarítmica para que un caso extremo no aplane el resto
+    # Color en escala logarítmica para que un caso extremo no aplane el resto. Una celda con
+    # promedio 0 (solo consultas gratuitas) toma el color del menor promedio positivo, como en el
+    # histograma; el texto y el detalle muestran el valor real
+    piso = matriz[matriz > 0].min().min()
+    piso = piso if pd.notna(piso) else 1.0
     fig = px.imshow(
-        np.log10(matriz),
+        np.log10(matriz.clip(lower=piso)),
         color_continuous_scale=SECUENCIAL,
         aspect="auto",
         title="Costo promedio por consulta: diagnóstico × EPS (color en escala log)",
@@ -333,11 +356,7 @@ with tab_dx:
         texttemplate="%{text}",
         hovertemplate="%{y}<br>%{x}<br>$ %{customdata:,.0f}<extra></extra>",
     )
-    escala = [
-        v
-        for v in (5e4, 1e5, 2.5e5, 5e5, 1e6, 2.5e6, 5e6)
-        if np.nanmin(matriz.to_numpy()) <= v <= np.nanmax(matriz.to_numpy())
-    ]
+    escala = [v for v in (5e4, 1e5, 2.5e5, 5e5, 1e6, 2.5e6, 5e6) if piso <= v <= np.nanmax(matriz.to_numpy())]
     fig.update_layout(
         coloraxis_colorbar={
             "title": None,
@@ -345,6 +364,16 @@ with tab_dx:
             "ticktext": [fmt.cop_compacto(v) for v in escala],
         }
     )
+    if not escala:
+        # Con costos en un rango estrecho (p. ej. urgencias de una sola EPS) ninguna marca fija cae
+        # dentro y la escala de color quedaba sin valores: se marcan el menor y el mayor promedio,
+        # como en reporting/charts.py
+        valores = matriz.to_numpy(dtype=float)
+        positivos = valores[valores > 0]
+        extremos = np.unique([positivos.min(), positivos.max()]) if positivos.size else []
+        fig.update_coloraxes(
+            colorbar={"tickvals": np.log10(extremos), "ticktext": [fmt.cop_compacto(v) for v in extremos]}
+        )
     fig.update_xaxes(title=None, gridcolor="rgba(0,0,0,0)")
     fig.update_yaxes(title=None, gridcolor="rgba(0,0,0,0)")
     st.plotly_chart(estilo(fig, 520), width="stretch")
@@ -489,6 +518,11 @@ with tab_pron:
     horizonte = st.slider("Meses a pronosticar", 1, 12, 6)
     if len(mensual) < 4:
         st.info("Se necesitan al menos 4 meses de datos con los filtros actuales para pronosticar.")
+    elif not fc.pronosticable(mensual):
+        st.info(
+            "Con los filtros actuales hay meses con costo 0 (consultas gratuitas) y el modelo trabaja "
+            "en escala logarítmica: amplía la selección para pronosticar."
+        )
     else:
         pronosticos = fc.pronosticar_mensual(mensual.set_index("Mes"), horizonte)
         costo = pronosticos["Costo_Total"]

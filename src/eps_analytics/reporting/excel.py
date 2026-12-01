@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
@@ -90,8 +91,26 @@ def textos_literales(libro: Workbook) -> None:
                     celda.data_type = "s"
 
 
+def sin_caracteres_de_control(df: pd.DataFrame) -> pd.DataFrame:
+    """Quita de los textos los caracteres de control que openpyxl rechaza.
+
+    Un tabulador vertical o un ``\\x1f`` pegado en un nombre o un diagnóstico (texto copiado
+    de otro sistema) hace que openpyxl lance ``IllegalCharacterError`` y no se genera el archivo.
+    """
+
+    def limpiar(valor):
+        return ILLEGAL_CHARACTERS_RE.sub("", valor) if isinstance(valor, str) else valor
+
+    out = df.rename(columns=limpiar)
+    for i, tipo in enumerate(out.dtypes):
+        # object en pandas 2, str (StringDtype) en pandas 3; las categorías y los números no cambian
+        if pd.api.types.is_object_dtype(tipo) or pd.api.types.is_string_dtype(tipo):
+            out.isetitem(i, out.iloc[:, i].map(limpiar))
+    return out
+
+
 def _hoja(writer: pd.ExcelWriter, nombre: str, df: pd.DataFrame, index: bool = True) -> Worksheet:
-    datos = df.reset_index() if index else df
+    datos = sin_caracteres_de_control(df.reset_index() if index else df)
     datos.to_excel(writer, sheet_name=nombre, index=False)
     ws = writer.sheets[nombre]
     _dar_formato(ws, datos)
