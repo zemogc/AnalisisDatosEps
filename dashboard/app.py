@@ -134,11 +134,19 @@ if df.empty:
 
 k = an.calcular_kpis(df)
 mensual = an.tendencia_mensual(df).reset_index()
+# Para graficar, meses calendario: un mes sin consultas con los filtros va en 0. Si no, la línea unía
+# febrero con abril y escondía el mes vacío que la media móvil sí cuenta (en 0, como tendencia_mensual)
+calendario = (
+    mensual.set_index("Mes")[["Consultas", "Costo_Total"]]
+    .reindex(pd.date_range(mensual["Mes"].min(), mensual["Mes"].max(), freq="MS", name="Mes"), fill_value=0)
+    .reset_index()
+)
+calendario["Media_Movil_3M"] = calendario["Costo_Total"].rolling(3, min_periods=1).mean()
 c1, c2, c3, c4, c5 = st.columns(5)
 c1.metric(
     "Costo total",
     fmt.cop_compacto(k["costo_total"]),
-    chart_data=mensual["Costo_Total"].tolist(),
+    chart_data=calendario["Costo_Total"].tolist(),
     chart_type="area",
 )
 c2.metric("Pacientes", fmt.numero(k["pacientes"]))
@@ -180,7 +188,7 @@ tab_res, tab_eps, tab_dx, tab_pac, tab_med, tab_pron, tab_datos = st.tabs(
 with tab_res:
     izq, der = st.columns(2)
     fig = px.line(
-        mensual,
+        calendario,
         x="Mes",
         y="Costo_Total",
         markers=True,
@@ -188,8 +196,8 @@ with tab_res:
         color_discrete_sequence=[AZUL],
     )
     fig.add_scatter(
-        x=mensual["Mes"],
-        y=mensual["Media_Movil_3M"],
+        x=calendario["Mes"],
+        y=calendario["Media_Movil_3M"],
         mode="lines",
         name="Media móvil 3M",
         line={"color": "#184f95", "width": 3, "dash": "dot"},
@@ -200,7 +208,9 @@ with tab_res:
     fig.update_xaxes(title=None)
     izq.plotly_chart(estilo(fig), width="stretch")
 
-    fig = px.bar(mensual, x="Mes", y="Consultas", title="Consultas por mes", color_discrete_sequence=[AZUL])
+    fig = px.bar(
+        calendario, x="Mes", y="Consultas", title="Consultas por mes", color_discrete_sequence=[AZUL]
+    )
     fig.update_traces(hovertemplate="%{x|%b %Y}<br>%{y:,} consultas<extra></extra>")
     fig.update_yaxes(title=None)
     fig.update_xaxes(title=None)
@@ -354,6 +364,16 @@ with tab_dx:
             "ticktext": [fmt.cop_compacto(v) for v in escala],
         }
     )
+    if not escala:
+        # Con costos en un rango estrecho (p. ej. urgencias de una sola EPS) ninguna marca fija cae
+        # dentro y la escala de color quedaba sin valores: se marcan el menor y el mayor promedio,
+        # como en reporting/charts.py
+        valores = matriz.to_numpy(dtype=float)
+        positivos = valores[valores > 0]
+        extremos = np.unique([positivos.min(), positivos.max()]) if positivos.size else []
+        fig.update_coloraxes(
+            colorbar={"tickvals": np.log10(extremos), "ticktext": [fmt.cop_compacto(v) for v in extremos]}
+        )
     fig.update_xaxes(title=None, gridcolor="rgba(0,0,0,0)")
     fig.update_yaxes(title=None, gridcolor="rgba(0,0,0,0)")
     st.plotly_chart(estilo(fig, 520), width="stretch")
