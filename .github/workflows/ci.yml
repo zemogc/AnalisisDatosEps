@@ -32,7 +32,8 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Instalar
-        run: pip install -e ".[dev]"
+        # El extra dashboard trae Streamlit y Plotly para las pruebas de humo del dashboard.
+        run: pip install -e ".[dashboard,dev]"
       - name: Ruff
         run: |
           ruff check .
