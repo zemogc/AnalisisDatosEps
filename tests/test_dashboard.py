@@ -29,6 +29,7 @@ APP = Path(__file__).resolve().parents[1] / "dashboard" / "app.py"
 
 def _crear_app(tmp_path, monkeypatch, tablas=None):
     import streamlit as st
+
     st.cache_data.clear()  # `cargar` se cachea en el proceso: sin esto se verían los datos de otra prueba
 
     url = f"sqlite:///{(tmp_path / 'demo.db').as_posix()}"
@@ -151,6 +152,9 @@ def base_demo(tmp_path, monkeypatch):
 
 
 def _correr() -> AppTest:
+    import streamlit as st
+
+    st.cache_data.clear()  # `cargar` se cachea en el proceso: sin esto se verían los datos de otra prueba
     at = AppTest.from_file(str(APP), default_timeout=120)
     at.run()
     return at
