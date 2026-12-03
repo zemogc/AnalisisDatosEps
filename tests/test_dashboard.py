@@ -191,3 +191,42 @@ def test_seleccion_sin_datos_muestra_aviso_y_no_falla(base_demo):
     edad.set_range(vacia, vacia).run()
     assert not at.exception
     assert at.warning and "Ningún registro cumple los filtros" in at.warning[0].value
+
+
+def test_el_dashboard_no_carga_fuentes_ni_recursos_externos():
+    css = (APP.parent / "estilos.css").read_text(encoding="utf-8")
+    assert "http://" not in css and "https://" not in css and "@import" not in css
+
+
+@pytest.mark.parametrize(
+    ("url", "variable", "esperado"),
+    [
+        ("sqlite:///x.db", None, True),
+        ("mssql+pyodbc://@srv/ProyectoEPS", None, False),
+        ("mssql+pyodbc://@srv/ProyectoEPS", "1", True),
+        ("mssql+pyodbc://@srv/ProyectoEPS", "0", False),
+    ],
+)
+def test_el_tablero_solo_siembra_con_sqlite_o_con_la_variable(monkeypatch, url, variable, esperado):
+    from eps_analytics.config import Settings
+
+    if variable is None:
+        monkeypatch.delenv("EPS_SEMBRAR_DEMO", raising=False)
+    else:
+        monkeypatch.setenv("EPS_SEMBRAR_DEMO", variable)
+    assert Settings(db_url=url, output_dir=Path("output")).sembrar_demo_en_tablero is esperado
+
+
+def test_base_vacia_sin_permiso_de_sembrar_muestra_aviso_y_no_inserta_nada(tmp_path, monkeypatch):
+    from eps_analytics.config import Settings
+
+    url = f"sqlite:///{(tmp_path / 'vacia.db').as_posix()}"
+    monkeypatch.setenv("EPS_DB_URL", url)
+    monkeypatch.setattr(Settings, "sembrar_demo_en_tablero", property(lambda self: False))
+    with contenedor() as app:
+        app.repositorio.preparar_esquema()
+    at = _correr()
+    assert not at.exception
+    assert at.error and "eps-analytics seed" in at.error[0].value
+    with contenedor() as app:
+        assert not app.repositorio.tiene_datos()

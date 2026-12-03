@@ -5,6 +5,13 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 
 ## [3.0.0] - 2026-11-25
 
+### Seguridad y privacidad
+
+- El dashboard solo siembra datos sintéticos en una base vacía con SQLite o con `EPS_SEMBRAR_DEMO=1`; sobre un
+  SQL Server real no inserta pacientes ficticios y muestra un aviso con la instrucción para poblarla.
+- La hoja de estilos ya no carga fuentes desde internet (antes, Google Fonts): no se envía la IP de quien abre
+  el tablero a terceros y funciona sin conexión.
+
 ### Cambiado
 
 - Arquitectura hexagonal. El paquete se organiza en `dominio/` (indicadores, riesgo, pronóstico),

@@ -19,6 +19,8 @@ import streamlit as st
 from eps_analytics import __version__
 from eps_analytics.adaptadores import formato as fmt
 from eps_analytics.adaptadores.reportes.excel import sin_caracteres_de_control
+from eps_analytics.aplicacion.casos_uso import BaseSinDatos
+from eps_analytics.config import load_settings
 from eps_analytics.contenedor import contenedor
 from eps_analytics.dominio import indicadores as an
 from eps_analytics.dominio import pronostico as fc
@@ -39,9 +41,11 @@ st.markdown(f"<style>{ESTILOS}</style>", unsafe_allow_html=True)
 
 @st.cache_data(show_spinner="Cargando datos…")
 def cargar() -> tuple[pd.DataFrame, pd.DataFrame]:
-    # Primer arranque con la base vacía: se siembra la demo para que el tablero funcione de inmediato
-    with contenedor() as app:
-        return app.cargar_tablero(sembrar_si_vacia=True).ejecutar()
+    # Primer arranque con la base vacía: se siembra la demo para que el tablero funcione de inmediato,
+    # pero solo con SQLite (o EPS_SEMBRAR_DEMO=1): en un SQL Server real no se insertan pacientes ficticios.
+    settings = load_settings()
+    with contenedor(settings) as app:
+        return app.cargar_tablero(sembrar_si_vacia=settings.sembrar_demo_en_tablero).ejecutar()
 
 
 def _sin_cortes(texto: str) -> str:
@@ -87,7 +91,11 @@ def a_excel(df: pd.DataFrame) -> bytes:
     return buffer.getvalue()
 
 
-datos, meds = cargar()
+try:
+    datos, meds = cargar()
+except BaseSinDatos as error:
+    st.error(f"{error}. Para probar con datos sintéticos usa SQLite o define EPS_SEMBRAR_DEMO=1.")
+    st.stop()
 
 # ----------------------------------------------------------------- filtros
 with st.sidebar:
