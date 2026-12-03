@@ -8,6 +8,8 @@ Variables soportadas:
       mssql+pyodbc://@localhost/ProyectoEPS?driver=ODBC+Driver+17+for+SQL+Server&trusted_connection=yes
 
 - ``EPS_OUTPUT_DIR``: carpeta donde se escriben los reportes (``output`` por defecto).
+- ``EPS_SEMBRAR_DEMO``: con ``1``, el dashboard siembra datos sintéticos si la base está vacía aunque no sea
+  SQLite. Sin ella, solo lo hace con SQLite (base local desechable): sobre un SQL Server real no inserta nada.
 """
 
 from __future__ import annotations
@@ -28,6 +30,11 @@ class Settings:
     @property
     def is_sqlite(self) -> bool:
         return self.db_url.startswith("sqlite")
+
+    @property
+    def sembrar_demo_en_tablero(self) -> bool:
+        """El dashboard siembra la demo en una base vacía solo con SQLite o con ``EPS_SEMBRAR_DEMO=1``."""
+        return self.is_sqlite or os.getenv("EPS_SEMBRAR_DEMO") == "1"
 
 
 def load_settings() -> Settings:

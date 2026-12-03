@@ -1,12 +1,12 @@
 import pytest
 from openpyxl import load_workbook
 
-from eps_analytics import database
-from eps_analytics import formatting as fmt
-from eps_analytics.analysis import ejecutar_analisis
-from eps_analytics.cli import main
-from eps_analytics.reporting import generar_excel, generar_graficos
-from eps_analytics.reporting.charts import GRAFICOS
+from eps_analytics.adaptadores import formato as fmt
+from eps_analytics.adaptadores import persistencia as database
+from eps_analytics.adaptadores.cli import main
+from eps_analytics.adaptadores.reportes import generar_excel, generar_graficos
+from eps_analytics.adaptadores.reportes.graficos import GRAFICOS
+from eps_analytics.dominio.indicadores import ejecutar_analisis
 
 
 @pytest.fixture(scope="module")
@@ -103,8 +103,8 @@ def test_histograma_de_costos_cuenta_una_consulta_gratuita(tmp_path, monkeypatch
 
     import matplotlib.pyplot as plt
 
-    from eps_analytics import synthetic
-    from eps_analytics.reporting import charts
+    from eps_analytics.adaptadores import sinteticos as synthetic
+    from eps_analytics.adaptadores.reportes import graficos as charts
 
     t = synthetic.generar_datos(n_pacientes=300, seed=7, inicio=date(2024, 1, 1), fin=date(2024, 12, 31))
     c = t["ConsultasMedicas"]
@@ -138,7 +138,7 @@ def _figura_de(grafico, res, tmp_path, monkeypatch):
     """Ejecuta un gráfico sin guardarlo y devuelve la figura; los RuntimeWarning fallan la prueba."""
     import warnings
 
-    from eps_analytics.reporting import charts
+    from eps_analytics.adaptadores.reportes import graficos as charts
 
     figuras = []
     monkeypatch.setattr(charts, "_guardar", lambda fig, ruta: figuras.append(fig) or ruta)
@@ -194,7 +194,7 @@ def test_piramide_con_un_nivel_sin_pacientes(tablas, tmp_path, monkeypatch):
     """Población joven sin crónicos ni urgencias: nadie llega al nivel 3 y el reporte fallaba (NaN)."""
     import matplotlib.pyplot as plt
 
-    from eps_analytics import riesgo
+    from eps_analytics.dominio import riesgo
 
     t = {nombre: df.copy() for nombre, df in tablas.items()}
     t["Pacientes"]["Edad"] = 22

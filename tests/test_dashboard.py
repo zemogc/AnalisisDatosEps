@@ -1,23 +1,34 @@
-"""Dashboard (requiere el extra `dashboard`; sin streamlit se omite)."""
+"""Dashboard (requiere el extra `dashboard`; sin streamlit se omite).
+
+Pruebas de contenido (heatmap, histograma, exportación) y pruebas de humo con el runner de Streamlit.
+"""
+
+from __future__ import annotations
 
 import base64
 import json
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from eps_analytics import database, synthetic
-
 pytest.importorskip("streamlit")
+pytest.importorskip("plotly")
+
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+from eps_analytics.adaptadores import persistencia as database  # noqa: E402
+from eps_analytics.adaptadores import sinteticos as synthetic  # noqa: E402
+from eps_analytics.aplicacion.casos_uso import ParametrosDemo  # noqa: E402
+from eps_analytics.contenedor import contenedor  # noqa: E402
 
 APP = Path(__file__).resolve().parents[1] / "dashboard" / "app.py"
 
 
 def _crear_app(tmp_path, monkeypatch, tablas=None):
     import streamlit as st
-    from streamlit.testing.v1 import AppTest
 
     st.cache_data.clear()  # `cargar` se cachea en el proceso: sin esto se verían los datos de otra prueba
 
@@ -127,3 +138,95 @@ def test_mapa_de_calor_colorea_celdas_de_promedio_cero(tmp_path, monkeypatch):
     assert (reales == 0).any()
     # Toda celda con consultas tiene color (finito); solo quedan vacías las combinaciones sin datos
     np.testing.assert_array_equal(np.isfinite(z), ~np.isnan(reales))
+
+
+@pytest.fixture
+def base_demo(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'demo.db').as_posix()}"
+    monkeypatch.setenv("EPS_DB_URL", url)
+    with contenedor() as app:
+        app.poblar_base.ejecutar(
+            ParametrosDemo(n_pacientes=150, seed=5, inicio=date(2024, 1, 1), fin=date(2024, 12, 31))
+        )
+    return url
+
+
+def _correr() -> AppTest:
+    import streamlit as st
+
+    st.cache_data.clear()  # `cargar` se cachea en el proceso: sin esto se verían los datos de otra prueba
+    at = AppTest.from_file(str(APP), default_timeout=120)
+    at.run()
+    return at
+
+
+def test_carga_sin_errores_con_indicadores_y_pestanas(base_demo):
+    at = _correr()
+    assert not at.exception
+    assert len(at.metric) >= 5
+    etiquetas = [t.label for t in at.tabs]
+    for nombre in ("Resumen", "EPS", "Diagnósticos", "Pacientes", "Medicamentos", "Pronóstico", "Datos"):
+        assert any(nombre in e for e in etiquetas), nombre
+    html = "".join(m.value for m in at.markdown)
+    assert "Costos de atención en salud por EPS" in html
+    assert "EPS con mayor gasto" in html
+
+
+def test_filtro_por_eps_recalcula_sin_errores(base_demo):
+    at = _correr()
+    filtro = next(m for m in at.sidebar.multiselect if m.label == "EPS")
+    filtro.select(filtro.options[0]).run()
+    assert not at.exception
+    html = "".join(m.value for m in at.markdown)
+    assert f"<b>{filtro.options[0]}</b>" in html
+
+
+def test_seleccion_sin_datos_muestra_aviso_y_no_falla(base_demo):
+    with contenedor() as app:
+        edades = set(app.repositorio.consultas()["Edad"])
+    at = _correr()
+    edad = next(s for s in at.sidebar.slider if s.label == "Edad")
+    # Una edad sin pacientes en la demo deja la selección vacía.
+    vacia = next(e for e in range(int(edad.min), int(edad.max) + 1) if e not in edades)
+    edad.set_range(vacia, vacia).run()
+    assert not at.exception
+    assert at.warning and "Ningún registro cumple los filtros" in at.warning[0].value
+
+
+def test_el_dashboard_no_carga_fuentes_ni_recursos_externos():
+    css = (APP.parent / "estilos.css").read_text(encoding="utf-8")
+    assert "http://" not in css and "https://" not in css and "@import" not in css
+
+
+@pytest.mark.parametrize(
+    ("url", "variable", "esperado"),
+    [
+        ("sqlite:///x.db", None, True),
+        ("mssql+pyodbc://@srv/ProyectoEPS", None, False),
+        ("mssql+pyodbc://@srv/ProyectoEPS", "1", True),
+        ("mssql+pyodbc://@srv/ProyectoEPS", "0", False),
+    ],
+)
+def test_el_tablero_solo_siembra_con_sqlite_o_con_la_variable(monkeypatch, url, variable, esperado):
+    from eps_analytics.config import Settings
+
+    if variable is None:
+        monkeypatch.delenv("EPS_SEMBRAR_DEMO", raising=False)
+    else:
+        monkeypatch.setenv("EPS_SEMBRAR_DEMO", variable)
+    assert Settings(db_url=url, output_dir=Path("output")).sembrar_demo_en_tablero is esperado
+
+
+def test_base_vacia_sin_permiso_de_sembrar_muestra_aviso_y_no_inserta_nada(tmp_path, monkeypatch):
+    from eps_analytics.config import Settings
+
+    url = f"sqlite:///{(tmp_path / 'vacia.db').as_posix()}"
+    monkeypatch.setenv("EPS_DB_URL", url)
+    monkeypatch.setattr(Settings, "sembrar_demo_en_tablero", property(lambda self: False))
+    with contenedor() as app:
+        app.repositorio.preparar_esquema()
+    at = _correr()
+    assert not at.exception
+    assert at.error and "eps-analytics seed" in at.error[0].value
+    with contenedor() as app:
+        assert not app.repositorio.tiene_datos()
