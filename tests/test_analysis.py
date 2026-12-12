@@ -148,6 +148,17 @@ def test_kpis_sin_gasto_no_dan_nan():
     assert concentracion == 0.0
 
 
+def test_resumenes_sin_gasto_tienen_participacion_cero():
+    df = _consultas_por_mes({"2024-01": 0.0, "2024-02": 0.0})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        por_eps = an.costos_por_eps(df)
+        por_dx = an.costos_por_diagnostico(df)
+    assert (por_eps["Participacion"] == 0.0).all()
+    assert (por_dx["Participacion"] == 0.0).all()
+    assert (por_dx["Participacion_Acumulada"] == 0.0).all()
+
+
 def test_ejecutar_analisis_con_un_mes_sin_costo_omite_el_pronostico():
     # El pronóstico trabaja en escala log: un mes de costo 0 lanzaba ValueError y tumbaba el reporte
     costos = {f"2024-{m:02d}": 100.0 for m in range(1, 9)} | {"2024-05": 0.0}

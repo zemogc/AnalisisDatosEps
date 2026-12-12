@@ -84,7 +84,10 @@ def _resumen(df: pd.DataFrame, por: str | list[str]) -> pd.DataFrame:
         Costo_Mediano=("Costo_Total", "median"),
     )
     res["Costo_Por_Paciente"] = res["Costo_Total"] / res["Pacientes"]
-    res["Participacion"] = res["Costo_Total"] / res["Costo_Total"].sum()
+    total = res["Costo_Total"].sum()
+    # Sin gasto (solo consultas gratuitas) la participación es 0 y no 0/0 = NaN, que el dashboard
+    # mostraba como «nan %» en las tarjetas de EPS y diagnóstico.
+    res["Participacion"] = res["Costo_Total"] / total if total > 0 else 0.0
     return res
 
 
