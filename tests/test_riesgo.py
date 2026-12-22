@@ -115,3 +115,13 @@ def test_validacion_sin_gasto_futuro_en_nivel_1_no_da_infinito():
     assert val["Gasto_Futuro_Por_Paciente"].iloc[0] == 0
     assert val["Gasto_Futuro_Por_Paciente"].iloc[-1] > 0
     assert val["Razon_vs_Nivel_1"].isna().all()
+
+
+def test_piramide_sin_gasto_tiene_participacion_cero():
+    # Solo consultas gratuitas (p. ej. un filtro del dashboard): la tarjeta «Riesgo alto» mostraba
+    # «nan %» del gasto porque la participación era 0/0.
+    estratos = riesgo.puntuar(perfil(Gasto_Total=0.0).assign(Gasto_Total=0.0))
+    pir = riesgo.resumen_piramide(estratos)
+    assert pir["Participacion_Gasto"].notna().all()
+    assert (pir["Participacion_Gasto"] == 0.0).all()
+    assert pir["Participacion_Pacientes"].sum() == pytest.approx(1)

@@ -108,7 +108,10 @@ def resumen_piramide(estratos: pd.DataFrame) -> pd.DataFrame:
         Consultas_Promedio=("Consultas", "mean"),
     )
     res["Participacion_Pacientes"] = res["Pacientes"] / res["Pacientes"].sum()
-    res["Participacion_Gasto"] = res["Gasto_Total"] / res["Gasto_Total"].sum()
+    total = res["Gasto_Total"].sum()
+    # Sin gasto (solo consultas gratuitas) la participación es 0 y no 0/0 = NaN, que la tarjeta
+    # «Riesgo alto» del dashboard mostraba como «nan %». Mismo criterio que en indicadores.
+    res["Participacion_Gasto"] = res["Gasto_Total"] / total if total > 0 else 0.0
     res["Gasto_Por_Paciente"] = res["Gasto_Total"] / res["Pacientes"].replace(0, np.nan)
     return res
 
