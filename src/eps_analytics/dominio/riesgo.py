@@ -32,6 +32,21 @@ CORTE_NIVEL_2 = 3
 CORTE_NIVEL_3 = 7
 
 
+def clave_cie10(codigos: pd.Series) -> pd.Series:
+    """Clave comparable de un código CIE-10, sin importar cómo venga escrito.
+
+    Los RIPS y muchos sistemas de facturación guardan los códigos sin punto y con la categoría
+    de tres caracteres rellenada con X (``E119``, ``I10X``); otros los traen en minúscula o con
+    espacios. ``E11.9``, ``e119 `` y ``E119`` dan ``E119``; ``I10`` e ``I10X`` dan ``I10``.
+    """
+    sin_signos = codigos.astype(str).str.upper().str.replace(r"[^A-Z0-9]", "", regex=True)
+    return sin_signos.str.replace(r"^([A-Z]\d\d)X$", r"\1", regex=True)
+
+
+# Clave normalizada -> código tal como aparece en CRONICAS
+_CRONICAS_POR_CLAVE = dict(zip(clave_cie10(pd.Series(list(CRONICAS))), CRONICAS, strict=True))
+
+
 def perfil_pacientes(df: pd.DataFrame) -> pd.DataFrame:
     """Una fila por paciente con las variables que alimentan el puntaje."""
     base = df.groupby("ID_Paciente").agg(
@@ -42,9 +57,12 @@ def perfil_pacientes(df: pd.DataFrame) -> pd.DataFrame:
         Urgencias=("Tipo_Atencion", lambda s: int((s == "Urgencias").sum())),
         Gasto_Total=("Costo_Total", "sum"),
     )
+    # Un "E119" de los RIPS es la misma diabetes que "E11.9": se compara por la clave normalizada
+    cronica = clave_cie10(df["Codigo_CIE10"]).map(_CRONICAS_POR_CLAVE)
     cronicas = (
-        df[df["Codigo_CIE10"].isin(CRONICAS)]
-        .groupby("ID_Paciente")["Codigo_CIE10"]
+        df.assign(Cronica=cronica)
+        .dropna(subset=["Cronica"])
+        .groupby("ID_Paciente")["Cronica"]
         .agg(lambda s: sorted(set(s)))
     )
     base["Cronicas"] = cronicas.reindex(base.index).apply(lambda v: v if isinstance(v, list) else [])
