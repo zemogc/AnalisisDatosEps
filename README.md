@@ -13,7 +13,7 @@ ETL desde SQL Server o SQLite · KPIs y estadística · pirámide de riesgo · p
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-interactivo-3F4F75?logo=plotly&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-84%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-121%20passed-2ea44f)
 ![Coverage](https://img.shields.io/badge/coverage-98%25-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -383,7 +383,7 @@ $ eps-analytics report
 
 ```bash
 pip install -r requirements-dev.txt
-pytest --cov            # 84 pruebas, 98 % de cobertura (otras 2, de integración, se omiten sin SQL Server)
+pytest --cov            # 121 pruebas, 98 % de cobertura (otras 2, de integración, se omiten sin SQL Server)
 ruff check . && ruff format --check .
 ```
 
@@ -392,10 +392,10 @@ Las pruebas cubren:
 - Integridad referencial y dominios válidos de los datos generados.
 - Reproducibilidad con la misma semilla.
 - KPIs verificados contra valores calculados a mano.
-- Pirámide de riesgo: puntajes calculados a mano, forma de pirámide y validación prospectiva
-  monótona sin datos futuros.
+- Pirámide de riesgo: puntajes calculados a mano, forma de pirámide, validación prospectiva
+  monótona sin datos futuros y crónicas con códigos CIE-10 en formato RIPS (`E119`, `I10X`).
 - Pronóstico: recuperación exacta de tendencia y estacionalidad conocidas, robustez ante eventos
-  extremos e intervalos coherentes.
+  extremos, intervalos coherentes y backtest frente al ingenuo estacional en los mismos meses.
 - La regresión del JOIN duplicado.
 - Contenido y formato del Excel y generación de los gráficos.
 - El flujo completo de la CLI (`seed` → `report`), incluido un esquema existente vacío.
