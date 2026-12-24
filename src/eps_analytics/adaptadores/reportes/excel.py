@@ -21,6 +21,9 @@ FORMATO_PCT = "0.0%"
 FORMATO_NUM = "#,##0"
 FORMATO_DEC = "#,##0.00"
 
+# Filas de una hoja de Excel, encabezado incluido
+FILAS_MAX_HOJA = 1_048_576
+
 _RELLENO_ENCABEZADO = PatternFill("solid", fgColor="184F95")
 _FUENTE_ENCABEZADO = Font(bold=True, color="FFFFFF")
 _BORDE = Border(bottom=Side(style="thin", color="D9D9D9"))
@@ -117,6 +120,24 @@ def _hoja(writer: pd.ExcelWriter, nombre: str, df: pd.DataFrame, index: bool = T
     return ws
 
 
+def _hojas(writer: pd.ExcelWriter, nombre: str, df: pd.DataFrame, index: bool = True) -> None:
+    """Como ``_hoja``, pero reparte en «Nombre (2)», «Nombre (3)»… lo que no cabe en una hoja.
+
+    Una base real (cientos de miles de pacientes, varios años) supera el millón de consultas:
+    el detalle no cabe en una hoja y pandas lanzaba «This sheet is too large!» al final del
+    reporte, sin escribir el archivo.
+    """
+    datos = df.reset_index() if index else df
+    por_hoja = FILAS_MAX_HOJA - 1
+    for parte, inicio in enumerate(range(0, max(len(datos), 1), por_hoja), start=1):
+        _hoja(
+            writer,
+            nombre if parte == 1 else f"{nombre} ({parte})",
+            datos.iloc[inicio : inicio + por_hoja],
+            index=False,
+        )
+
+
 def _hoja_resumen(writer: pd.ExcelWriter, res: ResultadoAnalisis) -> None:
     ws = writer.book.create_sheet("Resumen", 0)
     ws["A1"] = "Reporte de costos de atención en salud por EPS"
@@ -189,8 +210,8 @@ def generar_excel(res: ResultadoAnalisis, ruta: Path) -> Path:
         _hoja(writer, "Tipo de Atención", res.por_tipo_atencion)
         _hoja(writer, "Matriz EPS x Dx", res.matriz_eps_dx)
         _hoja(writer, "Top Medicamentos", res.medicamentos)
-        _hoja(writer, "Consultas Atípicas", res.atipicos, index=False)
-        _hoja(writer, "Pacientes Alto Costo", res.alto_costo, index=False)
+        _hojas(writer, "Consultas Atípicas", res.atipicos, index=False)
+        _hojas(writer, "Pacientes Alto Costo", res.alto_costo, index=False)
         if not res.estratos.empty:
             _hoja(writer, "Pirámide de Riesgo", res.piramide)
             if not res.validacion_riesgo.empty:
@@ -207,8 +228,8 @@ def generar_excel(res: ResultadoAnalisis, ruta: Path) -> Path:
                 ):
                     gasto.number_format, razon.number_format = FORMATO_COP, '0.00"x"'
             estratos = res.estratos.assign(Cronicas=res.estratos["Cronicas"].map(", ".join))
-            _hoja(writer, "Pacientes por Riesgo", estratos)
-        _hoja(writer, "Detalle", detalle, index=False)
+            _hojas(writer, "Pacientes por Riesgo", estratos)
+        _hojas(writer, "Detalle", detalle, index=False)
         _hoja_resumen(writer, res)
         # La matriz es de costos aunque sus columnas sean nombres de EPS
         ws = writer.sheets["Matriz EPS x Dx"]

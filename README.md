@@ -13,7 +13,7 @@ ETL desde SQL Server o SQLite · KPIs y estadística · pirámide de riesgo · p
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-interactivo-3F4F75?logo=plotly&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-121%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-122%20passed-2ea44f)
 ![Coverage](https://img.shields.io/badge/coverage-98%25-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -342,7 +342,7 @@ $ eps-analytics report
 | Pacientes Alto Costo | Percentil 99 de gasto acumulado |
 | Pirámide de Riesgo | Pacientes y gasto por nivel, más la validación prospectiva |
 | Pacientes por Riesgo | Puntaje, nivel y factores explicativos de cada paciente |
-| Detalle | Una fila por consulta, con filtros |
+| Detalle | Una fila por consulta, con filtros. Lo que no cabe en una hoja (más de 1.048.575 filas) sigue en «Detalle (2)», «Detalle (3)»…; igual en las otras hojas por consulta o paciente |
 
 ## Decisiones técnicas
 
@@ -383,7 +383,7 @@ $ eps-analytics report
 
 ```bash
 pip install -r requirements-dev.txt
-pytest --cov            # 121 pruebas, 98 % de cobertura (otras 2, de integración, se omiten sin SQL Server)
+pytest --cov            # 122 pruebas, 98 % de cobertura (otras 2, de integración, se omiten sin SQL Server)
 ruff check . && ruff format --check .
 ```
 
@@ -397,7 +397,8 @@ Las pruebas cubren:
 - Pronóstico: recuperación exacta de tendencia y estacionalidad conocidas, robustez ante eventos
   extremos, intervalos coherentes y backtest frente al ingenuo estacional en los mismos meses.
 - La regresión del JOIN duplicado.
-- Contenido y formato del Excel y generación de los gráficos.
+- Contenido y formato del Excel, el reparto en varias hojas de las tablas que no caben en una y
+  la generación de los gráficos.
 - El flujo completo de la CLI (`seed` → `report`), incluido un esquema existente vacío.
 - Casos de uso con dobles en memoria y reglas de dependencia entre capas.
 - Integración con SQL Server real (`tests/test_sqlserver.py`): resultados idénticos a SQLite y
