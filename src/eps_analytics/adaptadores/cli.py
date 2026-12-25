@@ -24,12 +24,7 @@ log = logging.getLogger("eps_analytics")
 
 
 def _seed(args: argparse.Namespace) -> int:
-    parametros = ParametrosDemo(
-        n_pacientes=args.pacientes,
-        seed=args.seed,
-        inicio=date.fromisoformat(args.desde),
-        fin=date.fromisoformat(args.hasta),
-    )
+    parametros = ParametrosDemo(n_pacientes=args.pacientes, seed=args.seed, inicio=args.desde, fin=args.hasta)
     with contenedor() as app:
         try:
             tablas = app.poblar_base.ejecutar(parametros, reemplazar=args.reset)
@@ -95,6 +90,35 @@ def _dashboard(args: argparse.Namespace) -> int:
     return subprocess.call(cmd)
 
 
+# Tipos de argparse: un valor inválido termina con el mensaje de uso (código 2) y no con la traza de un
+# ValueError (fecha «2025-02-30», --pacientes 0) ni con streamlit fallando por un puerto imposible.
+def _fecha(texto: str) -> date:
+    try:
+        return date.fromisoformat(texto)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"fecha inválida: {texto!r} (usa AAAA-MM-DD)") from None
+
+
+def _entero_positivo(texto: str) -> int:
+    try:
+        valor = int(texto)
+    except ValueError:
+        valor = 0
+    if valor < 1:
+        raise argparse.ArgumentTypeError(f"debe ser un entero positivo: {texto!r}")
+    return valor
+
+
+def _puerto(texto: str) -> int:
+    try:
+        valor = int(texto)
+    except ValueError:
+        valor = 0
+    if not 1 <= valor <= 65535:
+        raise argparse.ArgumentTypeError(f"puerto inválido: {texto!r} (de 1 a 65535)")
+    return valor
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="eps-analytics", description="Análisis de costos de atención en salud por EPS."
@@ -104,10 +128,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="comando", required=True)
 
     p_seed = sub.add_parser("seed", help="Genera datos sintéticos y los carga en la base")
-    p_seed.add_argument("--pacientes", type=int, default=2000)
+    p_seed.add_argument("--pacientes", type=_entero_positivo, default=2000)
     p_seed.add_argument("--seed", type=int, default=42, help="Semilla aleatoria (reproducible)")
-    p_seed.add_argument("--desde", default="2024-01-01", help="Fecha inicial (AAAA-MM-DD)")
-    p_seed.add_argument("--hasta", default="2025-12-31", help="Fecha final (AAAA-MM-DD)")
+    p_seed.add_argument("--desde", type=_fecha, default="2024-01-01", help="Fecha inicial (AAAA-MM-DD)")
+    p_seed.add_argument("--hasta", type=_fecha, default="2025-12-31", help="Fecha final (AAAA-MM-DD)")
     p_seed.add_argument("--reset", action="store_true", help="Reemplaza los datos existentes")
     p_seed.set_defaults(func=_seed)
 
@@ -116,13 +140,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.set_defaults(func=_report)
 
     p_dash = sub.add_parser("dashboard", help="Inicia el dashboard interactivo (Streamlit)")
-    p_dash.add_argument("--port", type=int, default=8501)
+    p_dash.add_argument("--port", type=_puerto, default=8501)
     p_dash.set_defaults(func=_dashboard)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.comando == "seed" and args.hasta <= args.desde:
+        parser.error("--hasta debe ser posterior a --desde")
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)-7s %(message)s",

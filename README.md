@@ -383,7 +383,7 @@ $ eps-analytics report
 
 ```bash
 pip install -r requirements-dev.txt
-pytest --cov            # 125 pruebas, 99 % de cobertura (otras 2, de integración, se omiten sin SQL Server)
+pytest --cov            # 135 pruebas, 99 % de cobertura (otras 2, de integración, se omiten sin SQL Server)
 ruff check . && ruff format --check .
 ```
 
