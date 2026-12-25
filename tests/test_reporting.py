@@ -1,3 +1,7 @@
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
 import pytest
 from openpyxl import load_workbook
 
@@ -5,7 +9,9 @@ from eps_analytics.adaptadores import formato as fmt
 from eps_analytics.adaptadores import persistencia as database
 from eps_analytics.adaptadores.cli import main
 from eps_analytics.adaptadores.reportes import generar_excel, generar_graficos
+from eps_analytics.adaptadores.reportes.excel import FORMATO_PCT
 from eps_analytics.adaptadores.reportes.graficos import GRAFICOS
+from eps_analytics.dominio import pronostico as fc
 from eps_analytics.dominio.indicadores import ejecutar_analisis
 
 
@@ -279,3 +285,30 @@ def test_excel_quita_caracteres_de_control(engine, tmp_path):
     textos = {c.value for fila in libro["Detalle"].iter_rows(min_row=2) for c in fila}
     assert {"Lumbalgiacrónica", "Ana Ruiz"} <= textos
     assert "Lumbalgiacrónica" in {c.value for c in libro["Por Diagnóstico"]["B"]}
+
+
+def _filas_resumen(ruta):
+    hoja = load_workbook(ruta)["Resumen"]
+    return {
+        fila[0].value: fila[1]
+        for fila in hoja.iter_rows(min_row=5, max_col=2)
+        if isinstance(fila[0].value, str)
+    }
+
+
+def test_resumen_muestra_el_error_del_backtest(resultado, tmp_path):
+    # El MAPE del modelo junto al del ingenuo estacional es lo que dice si el pronóstico sirve;
+    # con solo 12 meses de datos el reporte de prueba nunca llegaba a escribir esas filas.
+    idx = pd.date_range("2023-01-01", periods=30, freq="MS")
+    consultas = 100.0 + 10.0 * idx.month + np.arange(30)
+    mensual = pd.DataFrame({"Consultas": consultas, "Costo_Total": consultas * 50_000.0}, index=idx)
+    pron = fc.pronosticar_mensual(mensual, horizonte=6)
+    pron["Costo_Total"].mape_modelo = None  # costo sin backtest: sus filas no se escriben
+
+    filas = _filas_resumen(generar_excel(replace(resultado, pronostico=pron), tmp_path / "r.xlsx"))
+    modelo = filas["Error del pronóstico de consultas (MAPE, backtest)"]
+    ingenuo = filas["Error del ingenuo estacional de consultas (MAPE)"]
+    assert modelo.value == pytest.approx(pron["Consultas"].mape_modelo)
+    assert ingenuo.value == pytest.approx(pron["Consultas"].mape_ingenuo)
+    assert modelo.number_format == ingenuo.number_format == FORMATO_PCT
+    assert not any("de costo" in texto for texto in filas)

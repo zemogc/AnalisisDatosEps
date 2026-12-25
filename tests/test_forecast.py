@@ -149,3 +149,15 @@ def test_pronosticable_exige_costo_positivo_en_todos_los_meses():
     assert not fc.pronosticable(m.iloc[:3])
     m.loc[m.index[5], "Costo_Total"] = 0.0  # un mes con solo consultas gratuitas
     assert not fc.pronosticable(m)
+
+
+def test_sin_backtest_si_el_ingenuo_no_tiene_ningun_mes_comparable():
+    # Sin consultas de enero a junio de 2024, el ingenuo estacional no tiene referencia para
+    # ningún mes de la ventana de prueba (enero-junio de 2025). Un MAPE del modelo sin contra
+    # qué compararlo no dice si el pronóstico sirve: no se reporta ninguno de los dos.
+    mensual = _mensual_estacional(pd.date_range("2024-01-01", "2024-06-01", freq="MS"))
+    assert len(mensual) >= 6 + fc.PERIODO  # hay historia suficiente para el backtest
+    for pron in fc.pronosticar_mensual(mensual, horizonte=6).values():
+        assert pron.mape_modelo is None
+        assert pron.mape_ingenuo is None
+        assert len(pron.tabla) == 6  # el pronóstico en sí se calcula igual
