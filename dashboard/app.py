@@ -18,6 +18,7 @@ import streamlit as st
 
 from eps_analytics import __version__
 from eps_analytics.adaptadores import formato as fmt
+from eps_analytics.adaptadores.reportes import excel as reporte_excel
 from eps_analytics.adaptadores.reportes.excel import sin_caracteres_de_control
 from eps_analytics.aplicacion.casos_uso import BaseSinDatos
 from eps_analytics.config import load_settings
@@ -81,13 +82,15 @@ def estilo(fig: go.Figure, alto: int = 380) -> go.Figure:
 
 def a_excel(df: pd.DataFrame) -> bytes:
     buffer = io.BytesIO()
+    datos = sin_caracteres_de_control(df)
+    # Lo que no cabe en una hoja de Excel sigue en «Consultas (2)», «Consultas (3)»…
+    por_hoja = reporte_excel.FILAS_MAX_HOJA - 1
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        sin_caracteres_de_control(df).to_excel(writer, index=False, sheet_name="Consultas")
+        for parte, inicio in enumerate(range(0, max(len(datos), 1), por_hoja), start=1):
+            nombre = "Consultas" if parte == 1 else f"Consultas ({parte})"
+            datos.iloc[inicio : inicio + por_hoja].to_excel(writer, index=False, sheet_name=nombre)
         # Un texto que empieza con "=" (diagnóstico, ciudad...) no debe quedar como fórmula
-        for fila in writer.sheets["Consultas"].iter_rows():
-            for celda in fila:
-                if celda.data_type == "f":
-                    celda.data_type = "s"
+        reporte_excel.textos_literales(writer.book)
     return buffer.getvalue()
 
 

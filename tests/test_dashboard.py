@@ -123,6 +123,22 @@ def test_descarga_excel_con_caracteres_de_control(tmp_path, monkeypatch):
     assert not app.exception, [e.message for e in app.exception]
 
 
+def test_descarga_excel_con_mas_filas_de_las_que_caben_en_una_hoja(tmp_path, monkeypatch):
+    """Más consultas de las que caben en una hoja hacían fallar la descarga y con ella el dashboard."""
+    from pandas.io.formats.excel import ExcelFormatter
+
+    from eps_analytics.adaptadores.reportes import excel
+
+    # Límite simulado de 200 filas en lugar de 1.048.576 (pandas lanza «This sheet is too large!»)
+    monkeypatch.setattr(ExcelFormatter, "max_rows", 200)
+    monkeypatch.setattr(excel, "FILAS_MAX_HOJA", 200)
+    tablas = synthetic.generar_datos(n_pacientes=300)
+    assert len(tablas["ConsultasMedicas"]) > 2 * 199
+    app = _crear_app(tmp_path, monkeypatch, tablas)
+    app.run()
+    assert not app.exception, [e.message for e in app.exception]
+
+
 def test_mapa_de_calor_colorea_celdas_de_promedio_cero(tmp_path, monkeypatch):
     """Una celda diagnóstico × EPS con solo consultas gratuitas daba log10(0) = -inf (sin color)."""
     tablas = synthetic.generar_datos(n_pacientes=300)

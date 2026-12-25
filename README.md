@@ -13,7 +13,7 @@ ETL desde SQL Server o SQLite · KPIs y estadística · pirámide de riesgo · p
 ![Streamlit](https://img.shields.io/badge/Streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-interactivo-3F4F75?logo=plotly&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-compose-2496ED?logo=docker&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-122%20passed-2ea44f)
+![Tests](https://img.shields.io/badge/tests-123%20passed-2ea44f)
 ![Coverage](https://img.shields.io/badge/coverage-98%25-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -383,7 +383,7 @@ $ eps-analytics report
 
 ```bash
 pip install -r requirements-dev.txt
-pytest --cov            # 122 pruebas, 98 % de cobertura (otras 2, de integración, se omiten sin SQL Server)
+pytest --cov            # 123 pruebas, 98 % de cobertura (otras 2, de integración, se omiten sin SQL Server)
 ruff check . && ruff format --check .
 ```
 
