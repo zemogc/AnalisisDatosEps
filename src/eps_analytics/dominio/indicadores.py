@@ -138,7 +138,9 @@ def top_medicamentos(meds: pd.DataFrame, n: int = 10) -> pd.DataFrame:
         Unidades=("Cantidad", "sum"),
         Costo_Total=("Costo", "sum"),
     )
-    res["Costo_Unitario_Promedio"] = res["Costo_Total"] / res["Unidades"]
+    # Sin unidades (cantidad 0, posible si la base no tiene el CHECK de sql/01_schema.sql) no hay
+    # costo unitario: queda vacío en vez de inf, que el Excel escribía como el texto «inf».
+    res["Costo_Unitario_Promedio"] = res["Costo_Total"] / res["Unidades"].where(res["Unidades"] > 0)
     return res.sort_values("Costo_Total", ascending=False).head(n)
 
 

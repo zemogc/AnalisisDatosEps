@@ -78,6 +78,22 @@ def test_top_medicamentos(mini_db):
     assert top.loc["Loratadina 10 mg", "Costo_Unitario_Promedio"] == 7_000
 
 
+def test_top_medicamentos_sin_unidades_no_da_costo_unitario_infinito():
+    # Una base creada sin el CHECK (Cantidad > 0) de sql/01_schema.sql admite cantidad 0:
+    # sin unidades no hay costo unitario (vacío), no inf, que el Excel escribía como texto «inf».
+    meds = pd.DataFrame(
+        {
+            "ID_Medicamento": [1, 2],
+            "Nombre_Medicamento": ["Loratadina 10 mg", "Acetaminofén 500 mg"],
+            "Cantidad": [0, 4],
+            "Costo": [5_000.0, 8_000.0],
+        }
+    )
+    top = an.top_medicamentos(meds)
+    assert pd.isna(top.loc["Loratadina 10 mg", "Costo_Unitario_Promedio"])
+    assert top.loc["Acetaminofén 500 mg", "Costo_Unitario_Promedio"] == 2_000
+
+
 def test_detectar_atipicos_marca_valor_extremo():
     base = pd.DataFrame({"Costo_Total": [100_000.0] * 50 + [110_000.0] * 50 + [50_000_000.0]})
     atipicos = an.detectar_atipicos(base)
