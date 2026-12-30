@@ -317,11 +317,11 @@ def test_resumen_muestra_el_error_del_backtest(resultado, tmp_path):
 def test_resumen_fecha_de_generacion_en_hora_de_colombia(resultado, tmp_path, monkeypatch):
     # El contenedor corre en UTC: a las 9:30 p. m. del 31 de diciembre en Bogotá (02:30 UTC del
     # 1 de enero) el reporte decía «Generado: 2027-01-01 02:30», un año y cinco horas de más.
-    from datetime import UTC, datetime
+    from datetime import datetime, timezone
 
     from eps_analytics.adaptadores.reportes import excel
 
-    instante = datetime(2027, 1, 1, 2, 30, tzinfo=UTC)
+    instante = datetime(2027, 1, 1, 2, 30, tzinfo=timezone.utc)
 
     class RelojUTC(datetime):
         @classmethod
