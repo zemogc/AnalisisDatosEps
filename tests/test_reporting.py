@@ -312,3 +312,22 @@ def test_resumen_muestra_el_error_del_backtest(resultado, tmp_path):
     assert ingenuo.value == pytest.approx(pron["Consultas"].mape_ingenuo)
     assert modelo.number_format == ingenuo.number_format == FORMATO_PCT
     assert not any("de costo" in texto for texto in filas)
+
+
+def test_resumen_fecha_de_generacion_en_hora_de_colombia(resultado, tmp_path, monkeypatch):
+    # El contenedor corre en UTC: a las 9:30 p. m. del 31 de diciembre en Bogotá (02:30 UTC del
+    # 1 de enero) el reporte decía «Generado: 2027-01-01 02:30», un año y cinco horas de más.
+    from datetime import UTC, datetime
+
+    from eps_analytics.adaptadores.reportes import excel
+
+    instante = datetime(2027, 1, 1, 2, 30, tzinfo=UTC)
+
+    class RelojUTC(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instante.replace(tzinfo=None) if tz is None else instante.astimezone(tz)
+
+    monkeypatch.setattr(excel, "datetime", RelojUTC)
+    libro = load_workbook(generar_excel(resultado, tmp_path / "r.xlsx"))
+    assert libro["Resumen"]["A2"].value.endswith("Generado: 2026-12-31 21:30")

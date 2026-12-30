@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -20,6 +21,9 @@ FORMATO_COP = '"$" #,##0'
 FORMATO_PCT = "0.0%"
 FORMATO_NUM = "#,##0"
 FORMATO_DEC = "#,##0.00"
+
+# La fecha de generación va en hora de Colombia aunque el servidor o el contenedor estén en UTC
+ZONA_REPORTE = ZoneInfo("America/Bogota")
 
 # Filas de una hoja de Excel, encabezado incluido
 FILAS_MAX_HOJA = 1_048_576
@@ -145,7 +149,7 @@ def _hoja_resumen(writer: pd.ExcelWriter, res: ResultadoAnalisis) -> None:
     periodo = res.datos["Fecha_Consulta"]
     ws["A2"] = (
         f"Periodo: {periodo.min():%Y-%m-%d} a {periodo.max():%Y-%m-%d}  ·  "
-        f"Generado: {datetime.now():%Y-%m-%d %H:%M}"
+        f"Generado: {datetime.now(ZONA_REPORTE):%Y-%m-%d %H:%M}"
     )
     ws["A2"].font = Font(italic=True, color="52514E")
 
